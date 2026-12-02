@@ -88,7 +88,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
       <li><span data-h="s2"></span></li>
       <li><span data-h="s3"></span></li>
     </ol>
-    <p class="more"><a href="../" data-t="guide"></a> · <a href="https://www.youtube.com/watch?v=A5IJ6FCXDVI" target="_blank" rel="noopener" data-t="video"></a></p>
+    <p class="more"><a id="guide-link" href="../" data-t="guide"></a> · <a href="https://www.youtube.com/watch?v=A5IJ6FCXDVI" target="_blank" rel="noopener" data-t="video"></a></p>
   </div>
 
   <div class="block support">
@@ -119,7 +119,7 @@ var T = {
     s1: 'Unzip the archive and run <code>toolkit.sh</code> (macOS / Linux) or <code>toolkit.bat</code> (Windows). Pick <strong>option 1</strong> — it prepares the USB stick.',
     s2: 'Insert the stick in the car and wait ~30 seconds for the <strong>Install / Uninstall / Check Status</strong> dialog.',
     s3: 'Tap <strong>Install</strong>. The unit reboots and the screen stays dark for ~2 min — that’s normal. Don’t turn off the ignition.',
-    guide: 'Full guide and troubleshooting', video: 'Video walkthrough',
+    guide: 'Full install guide', video: 'Video walkthrough',
     proof: '{n}+ drivers already run this patch',
     supTitle: 'Got it working? Support the project',
     supText: 'The toolkit is free and still evolving. Donations go to coffee for late-night reverse engineering and AI tools that speed up new features — and a new project for the wider Mazda community.',
@@ -133,7 +133,7 @@ var T = {
     s1: 'Розпакуйте архів і запустіть <code>toolkit.sh</code> (macOS / Linux) або <code>toolkit.bat</code> (Windows). Оберіть <strong>пункт 1</strong> — він підготує флешку.',
     s2: 'Вставте флешку в авто й зачекайте ~30 секунд, поки зʼявиться діалог <strong>Install / Uninstall / Check Status</strong>.',
     s3: 'Натисніть <strong>Install</strong>. Магнітола перезавантажиться, екран ~2 хв буде темним — це нормально. Не вимикайте запалювання.',
-    guide: 'Повна інструкція та вирішення проблем', video: 'Відеоінструкція',
+    guide: 'Повна інструкція зі встановлення', video: 'Відеоінструкція',
     proof: 'Вже {n}+ водіїв користуються цим патчем',
     supTitle: 'Запрацювало? Підтримайте проєкт',
     supText: 'Тулкіт безкоштовний і продовжує розвиватися. Донати йдуть на каву для нічного реверс-інжинірингу та AI-інструменти, які пришвидшують нові функції, — і на новий проєкт для ширшої Mazda-спільноти.',
@@ -147,7 +147,7 @@ var T = {
     s1: 'Descomprime el archivo y ejecuta <code>toolkit.sh</code> (macOS / Linux) o <code>toolkit.bat</code> (Windows). Elige la <strong>opción 1</strong>: prepara el USB.',
     s2: 'Inserta el USB en el coche y espera ~30 segundos hasta que aparezca el diálogo <strong>Install / Uninstall / Check Status</strong>.',
     s3: 'Pulsa <strong>Install</strong>. La unidad se reinicia y la pantalla queda negra ~2 min: es normal. No apagues el contacto.',
-    guide: 'Guía completa y solución de problemas', video: 'Vídeo paso a paso',
+    guide: 'Guía de instalación completa', video: 'Vídeo paso a paso',
     proof: 'Ya {n}+ conductores usan este parche',
     supTitle: '¿Funcionó? Apoya el proyecto',
     supText: 'El toolkit es gratuito y sigue evolucionando. Las donaciones van a café para noches de ingeniería inversa y a herramientas de IA que aceleran nuevas funciones, además de un nuevo proyecto para toda la comunidad Mazda.',
@@ -161,7 +161,7 @@ var T = {
     s1: 'Archiv entpacken und <code>toolkit.sh</code> (macOS / Linux) oder <code>toolkit.bat</code> (Windows) starten. <strong>Option 1</strong> wählen — sie bereitet den USB-Stick vor.',
     s2: 'Stick ins Auto stecken und ~30 Sekunden warten, bis der Dialog <strong>Install / Uninstall / Check Status</strong> erscheint.',
     s3: '<strong>Install</strong> antippen. Das Gerät startet neu, der Bildschirm bleibt ~2 Min. dunkel — das ist normal. Zündung nicht ausschalten.',
-    guide: 'Vollständige Anleitung und Fehlerbehebung', video: 'Video-Anleitung',
+    guide: 'Vollständige Installationsanleitung', video: 'Video-Anleitung',
     proof: 'Schon {n}+ Fahrer nutzen diesen Patch',
     supTitle: 'Läuft es? Unterstütze das Projekt',
     supText: 'Das Toolkit ist kostenlos und wird weiterentwickelt. Spenden fließen in Kaffee für nächtliches Reverse Engineering und KI-Tools, die neue Funktionen beschleunigen — und in ein neues Projekt für die ganze Mazda-Community.',
@@ -175,7 +175,7 @@ var T = {
     s1: 'Descompacte o arquivo e execute <code>toolkit.sh</code> (macOS / Linux) ou <code>toolkit.bat</code> (Windows). Escolha a <strong>opção 1</strong> — ela prepara o pendrive.',
     s2: 'Insira o pendrive no carro e aguarde ~30 segundos até aparecer o diálogo <strong>Install / Uninstall / Check Status</strong>.',
     s3: 'Toque em <strong>Install</strong>. A central reinicia e a tela fica escura por ~2 min — é normal. Não desligue a ignição.',
-    guide: 'Guia completo e solução de problemas', video: 'Vídeo passo a passo',
+    guide: 'Guia de instalação completo', video: 'Vídeo passo a passo',
     proof: 'Já são {n}+ motoristas usando este patch',
     supTitle: 'Funcionou? Apoie o projeto',
     supText: 'O toolkit é gratuito e continua evoluindo. As doações vão para café nas madrugadas de engenharia reversa e ferramentas de IA que aceleram novos recursos — e para um novo projeto para toda a comunidade Mazda.',
@@ -203,6 +203,7 @@ var T = {
     document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = t(el.getAttribute('data-t')); });
     // data-h: static translations from this file only (trusted markup)
     document.querySelectorAll('[data-h]').forEach(function (el) { el.innerHTML = t(el.getAttribute('data-h')); });
+    document.getElementById('guide-link').href = '../#install-' + lang;
     var proof = document.getElementById('proof');
     proof.hidden = !INSTALLS;
     if (INSTALLS) proof.textContent = t('proof').replace('{n}', INSTALLS);

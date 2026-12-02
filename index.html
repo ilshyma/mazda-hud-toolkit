@@ -202,6 +202,7 @@ h1 .accent { color: var(--amber); }
 
 /* ===== SECTIONS ===== */
 section { padding: 48px 0; border-top: 1px solid var(--line); }
+section[id] { scroll-margin-top: 64px; }
 h2 {
   display: flex;
   align-items: baseline;
@@ -425,7 +426,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
 
-<section><div class="wrap">
+<section id="install-en"><div class="wrap">
   <h2><span class="num">01</span>USB install — 3 steps</h2>
   <p class="sublede">Everything happens on the car screen. No Wi-Fi, no SSH, no laptop connected to the head unit.</p>
   <div class="steps">
@@ -551,7 +552,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
 
-<section><div class="wrap">
+<section id="install-uk"><div class="wrap">
   <h2><span class="num">01</span>USB встановлення — 3 кроки</h2>
   <p class="sublede">Все відбувається на екрані магнітоли. Без Wi-Fi, без SSH, без підключення ноутбука.</p>
   <div class="steps">
@@ -677,7 +678,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
 
-<section><div class="wrap">
+<section id="install-es"><div class="wrap">
   <h2><span class="num">01</span>Instalación USB — 3 pasos</h2>
   <p class="sublede">Todo ocurre en la pantalla del coche. Sin Wi-Fi, sin SSH, sin portátil conectado al head unit.</p>
   <div class="steps">
@@ -803,7 +804,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
 
-<section><div class="wrap">
+<section id="install-de"><div class="wrap">
   <h2><span class="num">01</span>USB-Installation — 3 Schritte</h2>
   <p class="sublede">Alles passiert auf dem Bildschirm im Auto. Kein WLAN, kein SSH, kein Laptop am Head Unit.</p>
   <div class="steps">
@@ -929,7 +930,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
 
-<section><div class="wrap">
+<section id="install-pt"><div class="wrap">
   <h2><span class="num">01</span>Instalação USB — 3 passos</h2>
   <p class="sublede">Tudo acontece na tela do carro. Sem Wi-Fi, sem SSH, sem notebook conectado ao head unit.</p>
   <div class="steps">
@@ -1051,6 +1052,8 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   var LS_KEY = 'mazda-toolkit-lang';
 
   function pickLang() {
+    var h = /-(en|uk|es|de|pt)$/.exec(location.hash);
+    if (h) return h[1];
     try {
       var saved = localStorage.getItem(LS_KEY);
       if (saved && SUPPORTED.indexOf(saved) !== -1) return saved;
