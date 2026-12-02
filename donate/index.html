@@ -54,6 +54,10 @@ a:hover { text-decoration: underline; }
 h1 { font-weight: 600; font-size: clamp(32px, 6vw, 46px); line-height: 1.06; letter-spacing: -.02em; margin: 12px 0; text-wrap: balance; }
 .lede { font-size: 17px; color: var(--text-dim); margin: 0; max-width: 60ch; }
 
+.goal { margin-top: 22px; background: var(--ground-1); border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 4px; padding: 16px 20px; }
+.goal h2 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+.goal p { margin: 0; color: var(--text-dim); font-size: 15px; max-width: 64ch; }
+.proof { font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--mint); margin-bottom: 6px; }
 .methods { display: flex; flex-direction: column; gap: 14px; padding-bottom: 28px; }
 .method { background: var(--ground-1); border: 1px solid var(--line); border-radius: 4px; padding: 20px 22px; scroll-margin-top: 80px; }
 .method:target { border-color: var(--amber-dim); }
@@ -112,6 +116,11 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
     <div class="eyebrow" data-t="eyebrow"></div>
     <h1 data-t="title"></h1>
     <p class="lede" data-t="lede"></p>
+    <div class="goal">
+      <div class="proof" id="proof"></div>
+      <h2 data-t="goalTitle"></h2>
+      <p data-t="goalText"></p>
+    </div>
   </div>
 
   <div class="methods">
@@ -159,6 +168,9 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 //  Direct links for YouTube: /donate/#jar  #card  #crypto  #paypal
 //  Force a language: /donate/?lang=uk  (en, uk, es, de, pt)
 // =====================================================================
+// Social proof: successful installs (keep in sync with download/index.html)
+var INSTALLS = 36;
+
 var DONATE = {
   jar: 'https://send.monobank.ua/jar/AHWV9wR8Kz',
   card: '5169 3600 2972 4162',   // separate card only for donations
@@ -178,6 +190,9 @@ var T = {
     eyebrow: 'Mazda HUD Toolkit · donate',
     title: 'Support the project',
     lede: 'The toolkit is free and open source. If it saved you time or made your drive nicer, pick whichever way of sending works for you — any amount helps.',
+    goalTitle: 'Where donations go',
+    goalText: 'The project is still evolving — new fixes and features keep coming, and in parallel I’m working on another project for the wider Mazda community. Donations keep me fuelled with coffee and pay for the AI-agent subscriptions that speed this work up a lot. A good investment in the common good.',
+    proof: '{n}+ drivers already run this patch',
     jarTitle: 'Monobank jar', jarTag: 'fastest',
     jarDesc: 'Any Visa or Mastercard, Apple Pay or Google Pay. Some banks outside Ukraine block this payment — if it fails, use one of the options below.',
     jarBtn: 'Open the jar',
@@ -197,6 +212,9 @@ var T = {
     eyebrow: 'Mazda HUD Toolkit · донат',
     title: 'Підтримати проєкт',
     lede: 'Тулкіт безкоштовний і з відкритим кодом. Якщо він заощадив вам час або зробив поїздки приємнішими — оберіть зручний спосіб, будь-яка сума допомагає.',
+    goalTitle: 'На що йдуть донати',
+    goalText: 'Проєкт ще розвивається — виходять нові виправлення й можливості, а паралельно я працюю над іще одним проєктом для ширшої аудиторії Mazda-спільноти. Донати — це кава для нічних сесій і продовження підписки на AI-агентів, які суттєво пришвидшують роботу. Хороше вкладення у спільне благо.',
+    proof: 'Вже {n}+ водіїв користуються цим патчем',
     jarTitle: 'Банка Monobank', jarTag: 'найшвидше',
     jarDesc: 'Будь-яка картка Visa чи Mastercard, Apple Pay або Google Pay. Деякі закордонні банки блокують цей платіж — якщо не проходить, скористайтеся способами нижче.',
     jarBtn: 'Відкрити банку',
@@ -216,6 +234,9 @@ var T = {
     eyebrow: 'Mazda HUD Toolkit · donar',
     title: 'Apoya el proyecto',
     lede: 'El toolkit es gratuito y de código abierto. Si te ahorró tiempo o mejoró tus viajes, elige la forma de envío que te vaya mejor: cualquier cantidad ayuda.',
+    goalTitle: 'A qué se destinan las donaciones',
+    goalText: 'El proyecto sigue evolucionando: llegan nuevas correcciones y funciones, y en paralelo trabajo en otro proyecto para toda la comunidad Mazda. Las donaciones me mantienen con café y pagan las suscripciones a agentes de IA que aceleran mucho este trabajo. Una buena inversión en el bien común.',
+    proof: 'Ya {n}+ conductores usan este parche',
     jarTitle: 'Hucha Monobank', jarTag: 'lo más rápido',
     jarDesc: 'Cualquier Visa o Mastercard, Apple Pay o Google Pay. Algunos bancos fuera de Ucrania bloquean este pago; si falla, usa una de las opciones de abajo.',
     jarBtn: 'Abrir la hucha',
@@ -235,6 +256,9 @@ var T = {
     eyebrow: 'Mazda HUD Toolkit · spenden',
     title: 'Projekt unterstützen',
     lede: 'Das Toolkit ist kostenlos und Open Source. Wenn es dir Zeit gespart oder die Fahrt angenehmer gemacht hat, wähle einfach den Weg, der für dich funktioniert — jeder Betrag hilft.',
+    goalTitle: 'Wofür Spenden verwendet werden',
+    goalText: 'Das Projekt entwickelt sich weiter — neue Fixes und Funktionen kommen laufend dazu, und parallel arbeite ich an einem weiteren Projekt für die ganze Mazda-Community. Spenden halten mich mit Kaffee am Laufen und bezahlen die KI-Agenten-Abos, die diese Arbeit stark beschleunigen. Eine gute Investition ins Gemeinwohl.',
+    proof: 'Schon {n}+ Fahrer nutzen diesen Patch',
     jarTitle: 'Monobank-Spendendose', jarTag: 'am schnellsten',
     jarDesc: 'Jede Visa- oder Mastercard, Apple Pay oder Google Pay. Manche Banken außerhalb der Ukraine blockieren diese Zahlung — falls es nicht klappt, nutze eine der Optionen unten.',
     jarBtn: 'Spendendose öffnen',
@@ -254,6 +278,9 @@ var T = {
     eyebrow: 'Mazda HUD Toolkit · doar',
     title: 'Apoie o projeto',
     lede: 'O toolkit é gratuito e de código aberto. Se ele poupou seu tempo ou deixou suas viagens melhores, escolha a forma de envio que funcionar para você — qualquer valor ajuda.',
+    goalTitle: 'Para onde vão as doações',
+    goalText: 'O projeto continua evoluindo — chegam novas correções e recursos, e em paralelo trabalho em outro projeto para toda a comunidade Mazda. As doações me mantêm abastecido de café e pagam as assinaturas de agentes de IA que aceleram muito esse trabalho. Um bom investimento no bem comum.',
+    proof: 'Já são {n}+ motoristas usando este patch',
     jarTitle: 'Cofrinho Monobank', jarTag: 'mais rápido',
     jarDesc: 'Qualquer Visa ou Mastercard, Apple Pay ou Google Pay. Alguns bancos fora da Ucrânia bloqueiam esse pagamento — se falhar, use uma das opções abaixo.',
     jarBtn: 'Abrir o cofrinho',
@@ -410,6 +437,9 @@ var T = {
     lang = SUPPORTED.indexOf(l) !== -1 ? l : 'en';
     document.documentElement.lang = lang;
     document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = t(el.getAttribute('data-t')); });
+    var proof = document.getElementById('proof');
+    proof.hidden = !INSTALLS;
+    if (INSTALLS) proof.textContent = t('proof').replace('{n}', INSTALLS);
     document.querySelectorAll('.lang-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-set') === lang); });
     document.title = t('title') + ' · Mazda HUD Toolkit';
     if (save) { try { localStorage.setItem(LS_KEY, lang); } catch (e) {} }

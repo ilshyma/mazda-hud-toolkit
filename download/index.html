@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download · Mazda HUD Toolkit</title>
+<meta name="description" content="Download the Mazda CarPlay + Android Auto HUD Toolkit and install it with one USB stick.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;700&family=Noto+Sans+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  color-scheme: light;
+  --ground-0:#ffffff; --ground-1:#f6f6f7; --ground-2:#eeeef0;
+  --line:rgba(4,11,19,0.09); --line-strong:rgba(4,11,19,0.20);
+  --text:#040b13; --text-dim:#4a5563; --text-mute:#7a8394;
+  --amber:#b41f24; --amber-dim:#7d1518; --cyan:#1d5a95; --mint:#2f7a4d;
+  --hud-glow: 0 0 12px rgba(180,31,36,0.20);
+  --mono: "Noto Sans Mono", "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: var(--ground-0); color: var(--text); font-family: "Noto Sans", -apple-system, system-ui, sans-serif; font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+a { color: var(--cyan); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: var(--mono); font-size: 13px; background: var(--ground-2); padding: 1px 6px; border-radius: 2px; color: var(--amber); }
+
+.topbar { border-bottom: 1px solid var(--line); background: var(--ground-1); position: sticky; top: 0; z-index: 5; }
+.topbar .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 14px; padding-bottom: 14px; gap: 12px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; color: var(--text); }
+.brand:hover { text-decoration: none; }
+.brand .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: var(--hud-glow); }
+.langs { display: flex; gap: 4px; font-family: var(--mono); font-size: 12px; }
+.lang-btn { padding: 5px 10px; border: 1px solid var(--line); border-radius: 2px; background: transparent; color: var(--text-dim); cursor: pointer; letter-spacing: .05em; text-transform: uppercase; font-family: inherit; font-size: inherit; }
+.lang-btn:hover { color: var(--text); border-color: var(--line-strong); }
+.lang-btn.active { color: var(--amber); border-color: var(--amber-dim); background: rgba(180,31,36,0.06); }
+
+.hero { padding: 44px 0 24px; }
+.eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--mint); }
+h1 { font-weight: 600; font-size: clamp(30px, 6vw, 44px); line-height: 1.08; letter-spacing: -.02em; margin: 12px 0; text-wrap: balance; }
+.lede { font-size: 16px; color: var(--text-dim); margin: 0; }
+
+.block { background: var(--ground-1); border: 1px solid var(--line); border-radius: 4px; padding: 20px 22px; margin-bottom: 14px; }
+.block h2 { font-size: 20px; font-weight: 600; margin: 0 0 12px; letter-spacing: -.01em; }
+.steps { counter-reset: step; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 28px 1fr; gap: 10px; font-size: 15px; }
+.steps li::before { content: counter(step); font-family: var(--mono); font-size: 13px; color: var(--amber); padding-top: 2px; }
+.more { margin: 14px 0 0; font-size: 14.5px; }
+
+.support { border-left: 3px solid var(--mint); }
+.support p { margin: 0 0 14px; color: var(--text-dim); font-size: 15px; }
+.proof { font-family: var(--mono); font-size: 12px; letter-spacing: .04em; color: var(--mint); margin-bottom: 8px; }
+.cta { display: inline-flex; align-items: center; gap: 10px; padding: 12px 20px; background: var(--mint); color: #fff; border: 1px solid var(--mint); border-radius: 2px; font-weight: 600; font-size: 15px; transition: 120ms; }
+.cta:hover { background: transparent; color: var(--mint); text-decoration: none; }
+.cta .arrow { font-family: var(--mono); font-size: 18px; }
+
+footer { border-top: 1px solid var(--line); margin-top: 26px; padding: 28px 0 48px; color: var(--text-mute); font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="topbar"><div class="wrap">
+  <a class="brand" href="../"><span class="dot"></span>Mazda HUD Toolkit</a>
+  <div class="langs" role="group" aria-label="Language">
+    <button class="lang-btn" data-set="en">EN</button>
+    <button class="lang-btn" data-set="uk">UK</button>
+    <button class="lang-btn" data-set="es">ES</button>
+    <button class="lang-btn" data-set="de">DE</button>
+    <button class="lang-btn" data-set="pt">PT</button>
+  </div>
+</div></div>
+
+<main class="wrap">
+  <div class="hero">
+    <div class="eyebrow" data-t="eyebrow"></div>
+    <h1 data-t="title"></h1>
+    <p class="lede"><span data-t="lede"></span> <a id="direct" href="https://github.com/ilshyma/mazda-hud-toolkit/releases/latest/download/mazda-hud-toolkit.zip" data-t="direct"></a></p>
+  </div>
+
+  <div class="block">
+    <h2 data-t="nextTitle"></h2>
+    <ol class="steps">
+      <li><span data-h="s1"></span></li>
+      <li><span data-h="s2"></span></li>
+      <li><span data-h="s3"></span></li>
+    </ol>
+    <p class="more"><a href="../" data-t="guide"></a> · <a href="https://www.youtube.com/watch?v=A5IJ6FCXDVI" target="_blank" rel="noopener" data-t="video"></a></p>
+  </div>
+
+  <div class="block support">
+    <div class="proof" id="proof"></div>
+    <h2 data-t="supTitle"></h2>
+    <p data-t="supText"></p>
+    <a class="cta" href="../donate/"><span data-t="supBtn"></span> <span class="arrow">→</span></a>
+  </div>
+</main>
+
+<footer><div class="wrap">
+  <span>Mazda CarPlay + AA HUD Toolkit</span>
+  <span>AGPL-3.0</span>
+</div></footer>
+
+<script>
+// Counted download via the Cloudflare worker (/dl/*), which redirects to the latest GitHub release.
+var DL_URL = 'https://mazda-toolkit.monodev.org/dl/mazda-hud-toolkit.zip';
+// Social proof: successful installs (keep in sync with donate/index.html)
+var INSTALLS = 36;
+
+var T = {
+  en: {
+    eyebrow: 'Download started',
+    title: 'Thanks for downloading! Here is what to do next.',
+    lede: 'The download should start in a moment.', direct: 'Didn’t start? Download directly from GitHub.',
+    nextTitle: 'Install in 3 steps',
+    s1: 'Unzip the archive and run <code>toolkit.sh</code> (macOS / Linux) or <code>toolkit.bat</code> (Windows). Pick <strong>option 1</strong> — it prepares the USB stick.',
+    s2: 'Insert the stick in the car and wait ~30 seconds for the <strong>Install / Uninstall / Check Status</strong> dialog.',
+    s3: 'Tap <strong>Install</strong>. The unit reboots and the screen stays dark for ~2 min — that’s normal. Don’t turn off the ignition.',
+    guide: 'Full guide and troubleshooting', video: 'Video walkthrough',
+    proof: '{n}+ drivers already run this patch',
+    supTitle: 'Got it working? Support the project',
+    supText: 'The toolkit is free and still evolving. Donations go to coffee for late-night reverse engineering and AI tools that speed up new features — and a new project for the wider Mazda community.',
+    supBtn: 'Support the project'
+  },
+  uk: {
+    eyebrow: 'Завантаження почалося',
+    title: 'Дякую за завантаження! Що робити далі.',
+    lede: 'Завантаження почнеться за мить.', direct: 'Не почалося? Завантажте напряму з GitHub.',
+    nextTitle: 'Встановлення за 3 кроки',
+    s1: 'Розпакуйте архів і запустіть <code>toolkit.sh</code> (macOS / Linux) або <code>toolkit.bat</code> (Windows). Оберіть <strong>пункт 1</strong> — він підготує флешку.',
+    s2: 'Вставте флешку в авто й зачекайте ~30 секунд, поки зʼявиться діалог <strong>Install / Uninstall / Check Status</strong>.',
+    s3: 'Натисніть <strong>Install</strong>. Магнітола перезавантажиться, екран ~2 хв буде темним — це нормально. Не вимикайте запалювання.',
+    guide: 'Повна інструкція та вирішення проблем', video: 'Відеоінструкція',
+    proof: 'Вже {n}+ водіїв користуються цим патчем',
+    supTitle: 'Запрацювало? Підтримайте проєкт',
+    supText: 'Тулкіт безкоштовний і продовжує розвиватися. Донати йдуть на каву для нічного реверс-інжинірингу та AI-інструменти, які пришвидшують нові функції, — і на новий проєкт для ширшої Mazda-спільноти.',
+    supBtn: 'Підтримати проєкт'
+  },
+  es: {
+    eyebrow: 'Descarga iniciada',
+    title: '¡Gracias por descargar! Esto es lo que sigue.',
+    lede: 'La descarga empezará en un momento.', direct: '¿No empezó? Descarga directamente desde GitHub.',
+    nextTitle: 'Instalación en 3 pasos',
+    s1: 'Descomprime el archivo y ejecuta <code>toolkit.sh</code> (macOS / Linux) o <code>toolkit.bat</code> (Windows). Elige la <strong>opción 1</strong>: prepara el USB.',
+    s2: 'Inserta el USB en el coche y espera ~30 segundos hasta que aparezca el diálogo <strong>Install / Uninstall / Check Status</strong>.',
+    s3: 'Pulsa <strong>Install</strong>. La unidad se reinicia y la pantalla queda negra ~2 min: es normal. No apagues el contacto.',
+    guide: 'Guía completa y solución de problemas', video: 'Vídeo paso a paso',
+    proof: 'Ya {n}+ conductores usan este parche',
+    supTitle: '¿Funcionó? Apoya el proyecto',
+    supText: 'El toolkit es gratuito y sigue evolucionando. Las donaciones van a café para noches de ingeniería inversa y a herramientas de IA que aceleran nuevas funciones, además de un nuevo proyecto para toda la comunidad Mazda.',
+    supBtn: 'Apoyar el proyecto'
+  },
+  de: {
+    eyebrow: 'Download gestartet',
+    title: 'Danke fürs Herunterladen! So geht es weiter.',
+    lede: 'Der Download startet gleich.', direct: 'Nicht gestartet? Direkt von GitHub herunterladen.',
+    nextTitle: 'Installation in 3 Schritten',
+    s1: 'Archiv entpacken und <code>toolkit.sh</code> (macOS / Linux) oder <code>toolkit.bat</code> (Windows) starten. <strong>Option 1</strong> wählen — sie bereitet den USB-Stick vor.',
+    s2: 'Stick ins Auto stecken und ~30 Sekunden warten, bis der Dialog <strong>Install / Uninstall / Check Status</strong> erscheint.',
+    s3: '<strong>Install</strong> antippen. Das Gerät startet neu, der Bildschirm bleibt ~2 Min. dunkel — das ist normal. Zündung nicht ausschalten.',
+    guide: 'Vollständige Anleitung und Fehlerbehebung', video: 'Video-Anleitung',
+    proof: 'Schon {n}+ Fahrer nutzen diesen Patch',
+    supTitle: 'Läuft es? Unterstütze das Projekt',
+    supText: 'Das Toolkit ist kostenlos und wird weiterentwickelt. Spenden fließen in Kaffee für nächtliches Reverse Engineering und KI-Tools, die neue Funktionen beschleunigen — und in ein neues Projekt für die ganze Mazda-Community.',
+    supBtn: 'Projekt unterstützen'
+  },
+  pt: {
+    eyebrow: 'Download iniciado',
+    title: 'Obrigado por baixar! Veja o que fazer agora.',
+    lede: 'O download vai começar em instantes.', direct: 'Não começou? Baixe direto do GitHub.',
+    nextTitle: 'Instalação em 3 passos',
+    s1: 'Descompacte o arquivo e execute <code>toolkit.sh</code> (macOS / Linux) ou <code>toolkit.bat</code> (Windows). Escolha a <strong>opção 1</strong> — ela prepara o pendrive.',
+    s2: 'Insira o pendrive no carro e aguarde ~30 segundos até aparecer o diálogo <strong>Install / Uninstall / Check Status</strong>.',
+    s3: 'Toque em <strong>Install</strong>. A central reinicia e a tela fica escura por ~2 min — é normal. Não desligue a ignição.',
+    guide: 'Guia completo e solução de problemas', video: 'Vídeo passo a passo',
+    proof: 'Já são {n}+ motoristas usando este patch',
+    supTitle: 'Funcionou? Apoie o projeto',
+    supText: 'O toolkit é gratuito e continua evoluindo. As doações vão para café nas madrugadas de engenharia reversa e ferramentas de IA que aceleram novos recursos — e para um novo projeto para toda a comunidade Mazda.',
+    supBtn: 'Apoiar o projeto'
+  }
+};
+
+(function () {
+  var SUPPORTED = ['en', 'uk', 'es', 'de', 'pt'];
+  var LS_KEY = 'mazda-toolkit-lang';
+  var lang = 'en';
+  function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || ''; }
+
+  function pickLang() {
+    var m = /[?&]lang=([a-z]{2})/i.exec(location.search);
+    if (m && SUPPORTED.indexOf(m[1].toLowerCase()) !== -1) return m[1].toLowerCase();
+    try { var s = localStorage.getItem(LS_KEY); if (s && SUPPORTED.indexOf(s) !== -1) return s; } catch (e) {}
+    var navs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+    for (var i = 0; i < navs.length; i++) { var c = (navs[i] || '').toLowerCase().slice(0, 2); if (SUPPORTED.indexOf(c) !== -1) return c; }
+    return 'en';
+  }
+  function apply(l, save) {
+    lang = SUPPORTED.indexOf(l) !== -1 ? l : 'en';
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = t(el.getAttribute('data-t')); });
+    // data-h: static translations from this file only (trusted markup)
+    document.querySelectorAll('[data-h]').forEach(function (el) { el.innerHTML = t(el.getAttribute('data-h')); });
+    var proof = document.getElementById('proof');
+    proof.hidden = !INSTALLS;
+    if (INSTALLS) proof.textContent = t('proof').replace('{n}', INSTALLS);
+    document.querySelectorAll('.lang-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-set') === lang); });
+    document.title = t('title').split('!')[0] + ' · Mazda HUD Toolkit';
+    if (save) { try { localStorage.setItem(LS_KEY, lang); } catch (e) {} }
+  }
+  document.querySelectorAll('.lang-btn').forEach(function (b) {
+    b.addEventListener('click', function () { apply(b.getAttribute('data-set'), true); });
+  });
+  apply(pickLang(), false);
+
+  // Start the download once per visit (a reload doesn't re-download or re-count).
+  // ?nodl skips it, for previewing the page.
+  if (!/[?&]nodl\b/.test(location.search)) {
+    var already = false;
+    try { already = sessionStorage.getItem('mazda-toolkit-dl') === '1'; } catch (e) {}
+    if (!already) {
+      try { sessionStorage.setItem('mazda-toolkit-dl', '1'); } catch (e) {}
+      setTimeout(function () { window.location.href = DL_URL; }, 700);
+    }
+  }
+})();
+</script>
+<noscript><p class="wrap"><a href="https://github.com/ilshyma/mazda-hud-toolkit/releases/latest/download/mazda-hud-toolkit.zip">Download mazda-hud-toolkit.zip</a></p></noscript>
+</body>
+</html>
