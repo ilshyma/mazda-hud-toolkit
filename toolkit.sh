@@ -68,29 +68,45 @@ HUD_CFG_FILE="$DIR/.hud_config"
 
 prompt_hud_config() {
   hdr "HUD configuration"
-  info "the shim needs to know your traffic side and speed-unit preference."
+  info "the shim auto-detects traffic side and speed units from the CMU."
+  info "override only if the auto-detection is wrong for your car."
   echo
-  printf "  %s1%s  Right-hand traffic (drive on the right — EU, US, …)  %s[default]%s\n" "$C_BOLD" "$C_0" "$C_DIM" "$C_0"
-  printf "  %s2%s  Left-hand traffic  (drive on the left  — UK, JP, AU, …)\n"            "$C_BOLD" "$C_0"
+  printf "  %s0%s  Auto-detect from CMU  %s[default]%s\n" "$C_BOLD" "$C_0" "$C_DIM" "$C_0"
+  printf "  %s1%s  Force right-hand traffic + km/h  (EU, US, …)\n" "$C_BOLD" "$C_0"
+  printf "  %s2%s  Force left-hand traffic  + mph   (UK, AU, …)\n" "$C_BOLD" "$C_0"
+  printf "  %s3%s  Custom (pick each setting)\n"                    "$C_BOLD" "$C_0"
   echo
-  printf "Traffic side > "
-  read TS_CH
-  case "$TS_CH" in
-    2) HUD_TRAFFIC_SIDE=LHT ;;
-    *) HUD_TRAFFIC_SIDE=RHT ;;
+  printf "HUD config > "
+  read HC_CH
+  case "$HC_CH" in
+    1) HUD_TRAFFIC_SIDE=RHT; HUD_SPEED_UNIT=KMH ;;
+    2) HUD_TRAFFIC_SIDE=LHT; HUD_SPEED_UNIT=MPH ;;
+    3)
+      echo
+      printf "  %s1%s  Right-hand traffic  %s2%s  Left-hand traffic\n" "$C_BOLD" "$C_0" "$C_BOLD" "$C_0"
+      printf "Traffic side > "
+      read TS_CH
+      case "$TS_CH" in
+        2) HUD_TRAFFIC_SIDE=LHT ;;
+        *) HUD_TRAFFIC_SIDE=RHT ;;
+      esac
+      printf "  %s1%s  km/h  %s2%s  mph\n" "$C_BOLD" "$C_0" "$C_BOLD" "$C_0"
+      printf "Speed unit > "
+      read SU_CH
+      case "$SU_CH" in
+        2) HUD_SPEED_UNIT=MPH ;;
+        *) HUD_SPEED_UNIT=KMH ;;
+      esac
+      ;;
+    *) HUD_TRAFFIC_SIDE=AUTO; HUD_SPEED_UNIT=AUTO ;;
   esac
-  echo
-  printf "  %s1%s  km/h  %s[default]%s\n" "$C_BOLD" "$C_0" "$C_DIM" "$C_0"
-  printf "  %s2%s  mph\n"                 "$C_BOLD" "$C_0"
-  echo
-  printf "Speed unit > "
-  read SU_CH
-  case "$SU_CH" in
-    2) HUD_SPEED_UNIT=MPH ;;
-    *) HUD_SPEED_UNIT=KMH ;;
-  esac
-  printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > "$HUD_CFG_FILE"
-  ok "saved: traffic_side=$HUD_TRAFFIC_SIDE  speed_unit=$HUD_SPEED_UNIT"
+  if [ "$HUD_TRAFFIC_SIDE" = "AUTO" ]; then
+    rm -f "$HUD_CFG_FILE"
+    ok "auto-detect — no hud_config override"
+  else
+    printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > "$HUD_CFG_FILE"
+    ok "saved: traffic_side=$HUD_TRAFFIC_SIDE  speed_unit=$HUD_SPEED_UNIT"
+  fi
 }
 
 load_hud_config() {
@@ -98,8 +114,8 @@ load_hud_config() {
     HUD_TRAFFIC_SIDE=$(awk -F= '/^traffic_side=/{print $2}' "$HUD_CFG_FILE")
     HUD_SPEED_UNIT=$(awk -F= '/^speed_unit=/{print $2}' "$HUD_CFG_FILE")
   fi
-  : "${HUD_TRAFFIC_SIDE:=RHT}"
-  : "${HUD_SPEED_UNIT:=KMH}"
+  : "${HUD_TRAFFIC_SIDE:=AUTO}"
+  : "${HUD_SPEED_UNIT:=AUTO}"
 }
 
 # Expected md5 of shipped payloads (used to verify what's on the CMU after copy)
@@ -262,10 +278,10 @@ make_usb() {
     ( export COPYFILE_DISABLE=1 && mkdir -p /Volumes/MZD/hud-mod && cp "$UNIFIED/"* /Volumes/MZD/hud-mod/ && cp "$FILES/VERSION" /Volumes/MZD/hud-mod/VERSION ) || {
       err "copy of hud-mod failed"; return 1;
     }
-    # Write the user's traffic-side / speed-unit choices so the in-car
-    # installer can deploy them to /data_persist/hud_config.
     load_hud_config
-    printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > /Volumes/MZD/hud-mod/hud_config
+    if [ "$HUD_TRAFFIC_SIDE" != "AUTO" ]; then
+      printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > /Volumes/MZD/hud-mod/hud_config
+    fi
   fi
   if [ -f "$FILES/usb_unlock/h" ]; then
     ( export COPYFILE_DISABLE=1 && cp "$FILES/usb_unlock/h" /Volumes/MZD/h ) || {
@@ -985,12 +1001,16 @@ install_unified() {
   info "1/3 · copying the package (md5-verified)"
   unified_push || { err "aborted — package did not land correctly, nothing was changed"; return 1; }
 
-  # Deploy hud_config (traffic side + speed unit) alongside the shims.
   load_hud_config
-  info "  hud_config: traffic_side=$HUD_TRAFFIC_SIDE speed_unit=$HUD_SPEED_UNIT"
-  printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > /tmp/hud_config_local
-  $SCP /tmp/hud_config_local "$CMU:$UNIFIED_REMOTE/hud_config" 2>/dev/null
-  rm -f /tmp/hud_config_local
+  if [ "$HUD_TRAFFIC_SIDE" != "AUTO" ]; then
+    info "  hud_config: traffic_side=$HUD_TRAFFIC_SIDE speed_unit=$HUD_SPEED_UNIT"
+    printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > /tmp/hud_config_local
+    $SCP /tmp/hud_config_local "$CMU:$UNIFIED_REMOTE/hud_config" 2>/dev/null
+    rm -f /tmp/hud_config_local
+  else
+    info "  hud_config: auto-detect from CMU settings"
+    $SSH "rm -f $UNIFIED_REMOTE/hud_config" 2>/dev/null
+  fi
 
   info "2/3 · running the installer on the CMU"
   local log
