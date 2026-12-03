@@ -589,16 +589,22 @@ echo 1 > "/sys/class/gpio/Watchdog Disable/value" 2>/dev/null
 #  Runs in the numbered $RUN folder so each install keeps its own backup.
 # ============================================================================
 backup_to_usb() {
+  _bstamp=$(date '+%Y-%m-%d_%H%M%S' 2>/dev/null || echo "$STAMP")
   BDIR="$RUN/backup"
+  # separate top-level backup/ folder on the stick root (easy to find)
+  STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
+  BDIR2="$STICK_ROOT/backup/$_bstamp"
   mkdir -p "$BDIR/data_persist" "$BDIR/etc" "$BDIR/jci_sm" "$BDIR/jci_settings" 2>/dev/null
+  mkdir -p "$BDIR2/data_persist" "$BDIR2/etc" "$BDIR2/jci_sm" "$BDIR2/jci_settings" 2>/dev/null
   panel "Backing up system files to USB..."
-  log "--- backup_to_usb -> $BDIR"
+  log "--- backup_to_usb -> $BDIR + $BDIR2"
   _bc=0
   _bcp() {  # src dst-subdir
     [ -f "$1" ] || { log "  skip (not found): $1"; return; }
     d="$BDIR/${2:-.}"
-    mkdir -p "$d" 2>/dev/null
-    cp -a "$1" "$d/" && { _bc=$((_bc + 1)); log "  backup $1 -> $d/"; }
+    d2="$BDIR2/${2:-.}"
+    mkdir -p "$d" "$d2" 2>/dev/null
+    cp -a "$1" "$d/" && cp -a "$1" "$d2/" && { _bc=$((_bc + 1)); log "  backup $1 -> $d/ + $d2/"; }
   }
   # files that install.sh will MODIFY
   _bcp /jci/sm/sm.conf                       jci_sm
@@ -617,8 +623,8 @@ backup_to_usb() {
   _bcp /jci/settings/configurations/maz_cmu-root.xml          jci_settings
   _bcp /jci/version.ini                                       jci_settings
   panel "Backed up $_bc file(s) to USB."
-  log "--- backup_to_usb: $_bc file(s)"
-  unset _bc _bcp BDIR
+  log "--- backup_to_usb: $_bc file(s) -> logs + backup/$_bstamp"
+  unset _bc _bcp BDIR BDIR2 STICK_ROOT _bstamp
 }
 
 case "$ACTION" in
