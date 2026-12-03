@@ -431,24 +431,44 @@ exit /b 0
 :prompt_hud_config
 echo.
 echo === HUD configuration ===
-echo %M_INFO%the shim needs to know your traffic side and speed-unit preference.
+echo %M_INFO%the shim auto-detects traffic side and speed units from the CMU.
+echo %M_INFO%override only if the auto-detection is wrong for your car.
 echo.
-echo   1  Right-hand traffic ^(drive on the right -- EU, US, ...^)  [default]
-echo   2  Left-hand traffic  ^(drive on the left  -- UK, JP, AU, ...^)
+echo   0  Auto-detect from CMU  [default]
+echo   1  Force right-hand traffic + km/h  ^(EU, US, ...^)
+echo   2  Force left-hand traffic  + mph   ^(UK, AU, ...^)
+echo   3  Custom ^(pick each setting^)
 echo.
-set "TS_CH="
-set /p "TS_CH=Traffic side > "
-if "!TS_CH!"=="2" (set "HUD_TRAFFIC_SIDE=LHT") else (set "HUD_TRAFFIC_SIDE=RHT")
-echo.
-echo   1  km/h  [default]
-echo   2  mph
-echo.
-set "SU_CH="
-set /p "SU_CH=Speed unit > "
-if "!SU_CH!"=="2" (set "HUD_SPEED_UNIT=MPH") else (set "HUD_SPEED_UNIT=KMH")
-> "!HUD_CFG_FILE!" echo traffic_side=!HUD_TRAFFIC_SIDE!
->> "!HUD_CFG_FILE!" echo speed_unit=!HUD_SPEED_UNIT!
-echo %M_OK%saved: traffic_side=!HUD_TRAFFIC_SIDE!  speed_unit=!HUD_SPEED_UNIT!
+set "HC_CH="
+set /p "HC_CH=HUD config > "
+if "!HC_CH!"=="1" (
+  set "HUD_TRAFFIC_SIDE=RHT"
+  set "HUD_SPEED_UNIT=KMH"
+) else if "!HC_CH!"=="2" (
+  set "HUD_TRAFFIC_SIDE=LHT"
+  set "HUD_SPEED_UNIT=MPH"
+) else if "!HC_CH!"=="3" (
+  echo.
+  echo   1  Right-hand traffic   2  Left-hand traffic
+  set "TS_CH="
+  set /p "TS_CH=Traffic side > "
+  if "!TS_CH!"=="2" (set "HUD_TRAFFIC_SIDE=LHT") else (set "HUD_TRAFFIC_SIDE=RHT")
+  echo   1  km/h   2  mph
+  set "SU_CH="
+  set /p "SU_CH=Speed unit > "
+  if "!SU_CH!"=="2" (set "HUD_SPEED_UNIT=MPH") else (set "HUD_SPEED_UNIT=KMH")
+) else (
+  set "HUD_TRAFFIC_SIDE=AUTO"
+  set "HUD_SPEED_UNIT=AUTO"
+)
+if "!HUD_TRAFFIC_SIDE!"=="AUTO" (
+  if exist "!HUD_CFG_FILE!" del /q "!HUD_CFG_FILE!"
+  echo %M_OK%auto-detect -- no hud_config override
+) else (
+  > "!HUD_CFG_FILE!" echo traffic_side=!HUD_TRAFFIC_SIDE!
+  >> "!HUD_CFG_FILE!" echo speed_unit=!HUD_SPEED_UNIT!
+  echo %M_OK%saved: traffic_side=!HUD_TRAFFIC_SIDE!  speed_unit=!HUD_SPEED_UNIT!
+)
 exit /b 0
 
 :load_hud_config
@@ -458,8 +478,8 @@ if exist "!HUD_CFG_FILE!" (
     if /I "%%a"=="speed_unit"   set "HUD_SPEED_UNIT=%%b"
   )
 )
-if not defined HUD_TRAFFIC_SIDE set "HUD_TRAFFIC_SIDE=RHT"
-if not defined HUD_SPEED_UNIT   set "HUD_SPEED_UNIT=KMH"
+if not defined HUD_TRAFFIC_SIDE set "HUD_TRAFFIC_SIDE=AUTO"
+if not defined HUD_SPEED_UNIT   set "HUD_SPEED_UNIT=AUTO"
 exit /b 0
 
 :: ===========================================================================
@@ -580,10 +600,11 @@ if exist "%UNIFIED%\usb_run.sh" (
   powershell -NoProfile -ExecutionPolicy Bypass -Command "$bad=0; Get-ChildItem -LiteralPath '%UNIFIED%' -File | ForEach-Object { $d = Join-Path '!TARGET_BS!hud-mod' $_.Name; if (-not (Test-Path -LiteralPath $d) -or (Get-FileHash -Algorithm MD5 -LiteralPath $_.FullName).Hash -ne (Get-FileHash -Algorithm MD5 -LiteralPath $d).Hash) { Write-Output ('  CORRUPT/MISSING: hud-mod\' + $_.Name); $bad++ } }; exit $bad"
   if errorlevel 1 (echo %M_ERR%hud-mod on the stick does not match the toolkit -- re-run option 1 & exit /b 1)
   echo %M_OK%  hud-mod verified
-  :: Write the user's traffic-side / speed-unit choices to the stick.
   call :load_hud_config
-  > "!TARGET_BS!hud-mod\hud_config" echo traffic_side=!HUD_TRAFFIC_SIDE!
-  >> "!TARGET_BS!hud-mod\hud_config" echo speed_unit=!HUD_SPEED_UNIT!
+  if not "!HUD_TRAFFIC_SIDE!"=="AUTO" (
+    > "!TARGET_BS!hud-mod\hud_config" echo traffic_side=!HUD_TRAFFIC_SIDE!
+    >> "!TARGET_BS!hud-mod\hud_config" echo speed_unit=!HUD_SPEED_UNIT!
+  )
 )
 
 :: The 'h' dispatcher sits at the stick root; HUD buttons fire
@@ -805,14 +826,18 @@ for %%F in ("%UNIFIED%\*") do (
 :install_unified_done
 if "!UNIFIED_FAIL!"=="1" exit /b 1
 
-:: Deploy hud_config (traffic side + speed unit) alongside the shims.
 call :load_hud_config
-echo %M_INFO%  hud_config: traffic_side=!HUD_TRAFFIC_SIDE! speed_unit=!HUD_SPEED_UNIT!
-set "HUD_TMP=%TEMP%\hud_config_local"
-> "!HUD_TMP!" echo traffic_side=!HUD_TRAFFIC_SIDE!
->> "!HUD_TMP!" echo speed_unit=!HUD_SPEED_UNIT!
-scp %SSHOPTS% -P %PORT% "!HUD_TMP!" %CMU%:%UNIFIED_REMOTE%/hud_config >nul 2>&1
-del /q "!HUD_TMP!" 2>nul
+if not "!HUD_TRAFFIC_SIDE!"=="AUTO" (
+  echo %M_INFO%  hud_config: traffic_side=!HUD_TRAFFIC_SIDE! speed_unit=!HUD_SPEED_UNIT!
+  set "HUD_TMP=%TEMP%\hud_config_local"
+  > "!HUD_TMP!" echo traffic_side=!HUD_TRAFFIC_SIDE!
+  >> "!HUD_TMP!" echo speed_unit=!HUD_SPEED_UNIT!
+  scp %SSHOPTS% -P %PORT% "!HUD_TMP!" %CMU%:%UNIFIED_REMOTE%/hud_config >nul 2>&1
+  del /q "!HUD_TMP!" 2>nul
+) else (
+  echo %M_INFO%  hud_config: auto-detect from CMU settings
+  ssh %SSHOPTS% -p %PORT% %CMU% "rm -f %UNIFIED_REMOTE%/hud_config" >nul 2>&1
+)
 
 echo %M_INFO%2/3 . running the installer on the CMU
 set "INSTLOG=%TEMP%\hudmod_install.txt"
