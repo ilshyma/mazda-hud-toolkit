@@ -113,15 +113,23 @@ constexpr uint8_t kTurnIcons[20][3] = {
 // glyphs at IDs 37..48 and 49..60.
 //
 // [v2.6.0] `lht` selects the icon bank by TRAFFIC SIDE (installer
-// config), not by the per-maneuver turn_side field which is the
-// direction of the turn, not the country's driving convention.
+// config or CMU Destination), not by the per-maneuver turn_side
+// field which is the direction of the turn, not the country's
+// driving convention.
+//
+// [v2.7.1] Added the 180° reflect that CarPlay's roundabout_icon
+// already had. The Mazda HUD roundabout bank's sector 0 (icon
+// 37/49) points DOWN (6 o'clock = entry leg) and the index runs
+// counter-clockwise, whereas AA turn_angle is 0=straight-ahead,
+// +=right/CW. So we feed d = 180 - degrees.
 inline uint8_t roundabout_icon(int32_t degrees, bool lht)
 {
-    int32_t normalized = degrees % 360;
-    if (normalized < 0) normalized += 360;
+    degrees = degrees % 360;
+    int32_t d = (180 - degrees) % 360;
+    if (d < 0) d += 360;
 
     uint8_t nearest =
-        static_cast<uint8_t>(((normalized + 15) / 30) % 12);
+        static_cast<uint8_t>(((d + 15) / 30) % 12);
     uint8_t offset  = lht ? 49 : 37;
     return static_cast<uint8_t>(nearest + offset);
 }

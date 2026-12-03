@@ -26,14 +26,15 @@ namespace hud_config {
 constexpr const char *kHudConfigPath = "/data_persist/hud_config";
 
 struct HudUserConfig {
-    bool lht;       // true = left-hand traffic (UK/JP/AU), false = RHT (default)
-    bool mph;       // true = miles/h, false = km/h (default)
-    bool loaded;
+    bool lht;         // true = left-hand traffic (UK/JP/AU), false = RHT (default)
+    bool mph;         // true = miles/h, false = km/h (default)
+    bool loaded;      // true after first load() attempt (prevents re-reads)
+    bool file_found;  // true only when /data_persist/hud_config actually existed
 };
 
 inline HudUserConfig &instance()
 {
-    static HudUserConfig cfg = { false, false, false };
+    static HudUserConfig cfg = { false, false, false, false };
     return cfg;
 }
 
@@ -41,10 +42,11 @@ inline void load()
 {
     HudUserConfig &c = instance();
     if (c.loaded) return;
-    c.loaded = true;
 
     FILE *f = fopen(kHudConfigPath, "re");
+    c.loaded = true;
     if (!f) return;
+    c.file_found = true;
 
     char line[128];
     while (fgets(line, sizeof(line), f)) {

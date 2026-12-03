@@ -346,6 +346,7 @@ std::atomic<bool>       g_active{false};        // sender pipeline live (setup d
 std::atomic<bool>       g_stop{false};          // stop requested
 std::atomic<uint32_t>   g_splim_tick{0};        // [VN-PATCH] ticker -> wakes sender to re-poll splim + re-assert
 std::atomic<bool>       g_have_guidance{false}; // [KEEPALIVE] route active -> re-assert HUD frame each tick
+std::atomic<bool>       g_have_distance{false}; // [0m-FIX] true after first valid hud_on_distance(); gates initial frame send
 std::atomic<long>       g_last_nav{0};          // [NAV-END] unix sec of last nav msg; sender clears HUD if stale
 std::atomic<bool>       g_clear_req{false};     // [NAV-END] in-app nav-off (TBT off, CarPlay still connected) -> blank maneuver, KEEP sign
 std::atomic<bool>       g_fullclear_req{false}; // [NAV-END] session gone / phone unplugged (cp_deactive_cb) -> FULL wipe incl sign
@@ -825,7 +826,8 @@ void *sender_main(void *)
         const SplimReading sp = read_splim();
         const uint32_t key = splim_key(sp);
         const bool splim_changed = (key != prev_key);
-        const bool live = g_have_guidance.load(std::memory_order_relaxed);
+        const bool live = g_have_guidance.load(std::memory_order_relaxed) &&
+                          g_have_distance.load(std::memory_order_relaxed);
         // [OVERSPEED] When carspeed_d flags over-speed, BLINK the limit glyph by
         // painting 0 on alternate 2Hz-ticker phases (~1Hz blink, steady regardless
         // of AA wake rate). Modulate ONLY the painted value: the TRUE splim still
@@ -936,6 +938,7 @@ void *sender_main(void *)
                 LOGD("hud: CarPlay %s -> HUD handed back to OEM nav (coop)",
                      full_req ? "session gone" : yield_req ? "TBT -> native" : "TBT off");
                 g_have_guidance.store(false, std::memory_order_relaxed);
+                g_have_distance.store(false, std::memory_order_relaxed);
                 if (owned) {
                     hud_share::carplay_mark_inactive();
                     last_mark = 0;
@@ -951,6 +954,7 @@ void *sender_main(void *)
             LOGD("hud: CarPlay session gone -> full HUD wipe (incl sign)");
             if (send_clear(sync_bit)) {
                 g_have_guidance.store(false, std::memory_order_relaxed);
+                g_have_distance.store(false, std::memory_order_relaxed);
                 prev     = {};
                 prev_key = 0;
                 last_processed = g_seq.load(std::memory_order_acquire);
@@ -965,6 +969,7 @@ void *sender_main(void *)
                 if (send_one(blankSnap, prev, sync_bit, sp.limit, sp.unit,
                              /*splim_changed=*/true, /*force=*/true)) {
                     g_have_guidance.store(false, std::memory_order_relaxed);
+                    g_have_distance.store(false, std::memory_order_relaxed);
                     prev     = blankSnap;
                     prev_key = key;
                     last_processed = g_seq.load(std::memory_order_acquire);
@@ -974,6 +979,7 @@ void *sender_main(void *)
 #endif
             if (send_clear(sync_bit)) {
                 g_have_guidance.store(false, std::memory_order_relaxed);
+                g_have_distance.store(false, std::memory_order_relaxed);
                 prev     = {};
                 prev_key = 0;
                 last_processed = g_seq.load(std::memory_order_acquire);
@@ -1054,6 +1060,7 @@ void hud_send_stop(void)
     // (sender_teardown), and joins the ticker — so here we only signal + join.
     g_stop.store(true, std::memory_order_release);
     g_have_guidance.store(false, std::memory_order_relaxed);
+    g_have_distance.store(false, std::memory_order_relaxed);
     g_cv.notify_all();
 
     pthread_join(g_sender_thread, nullptr);
@@ -1097,6 +1104,7 @@ void hud_on_status(uint32_t status)
     // mid-nav power-cycle.
     if (status != 1u) {
         g_have_guidance.store(false, std::memory_order_relaxed);  // [KEEPALIVE] route ended
+        g_have_distance.store(false, std::memory_order_relaxed);  // [0m-FIX] reset for next route
         seqlock_begin();
         std::memset(&g_snapshot, 0, sizeof(g_snapshot));
         seqlock_end();
@@ -1150,5 +1158,6 @@ void hud_on_distance(int32_t  /*distance_meters*/,
     g_snapshot.distance_unit = map_distance_unit(display_distance_unit);
     g_snapshot.time_until    = time_until_seconds;
     g_last_nav.store((long)std::time(nullptr), std::memory_order_relaxed);  // [NAV-END]
+    g_have_distance.store(true, std::memory_order_relaxed);
     seqlock_end();
 }

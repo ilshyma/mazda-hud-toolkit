@@ -62,7 +62,87 @@ case "$ACTION" in
     echo "INFO config: $(grep -E '^(hud_transport|force_street_name|force_street_name_native|use_protocol_v1_6)' /data_persist/oem-aa-mod/libpatch.conf | tr '\n' ' ')"
     echo "INFO stock-nav speed shared with CarPlay: $(cat /tmp/hud_oem_speed 2>/dev/null || echo 'none yet')"
     exit $rc ;;
-  *) echo "usage: $0 install|uninstall|status|check"; exit 2 ;;
+  selftest)
+    # Verify the USB trigger chain is intact: .up → t → tweaks.sh → usb_run.sh
+    # and the XSS fallback: h → usb_run.sh. Lightweight like check: no lock/log.
+    STICK=$(cd "$D/.." 2>/dev/null && pwd)
+    rc=0; ok=0; fail=0
+    _pass() { echo "OK   $1"; ok=$((ok + 1)); }
+    _fail() { echo "FAIL $1"; fail=$((fail + 1)); rc=1; }
+    _warn() { echo "WARN $1"; }
+    echo "=== USB selftest | stick=$STICK | hud-mod=$D ==="
+    echo "--- CVE-2024-8359 trigger chain ---"
+    # 1. .up injection payloads (need >=2 in stick root)
+    up_count=$(find "$STICK" -maxdepth 1 -name '*.up' 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$up_count" -ge 2 ]; then _pass ".up payloads: $up_count files"
+    else _fail ".up payloads: expected >=2, found $up_count"; fi
+    # 2. jci-autoupdate (triggers the reflash scanner)
+    if [ -f "$STICK/jci-autoupdate" ]; then _pass "jci-autoupdate"
+    else _fail "jci-autoupdate: not found"; fi
+    # 3. trampoline t
+    if [ -f "$STICK/t" ]; then
+      _pass "trampoline (t)"
+      if grep -q 'tweaks.sh' "$STICK/t" 2>/dev/null; then _pass "t -> tweaks.sh ref"
+      else _fail "t does not reference tweaks.sh"; fi
+    else _fail "trampoline (t): not found"; fi
+    # 4. tweaks.sh (bridge/dialog)
+    if [ -f "$STICK/tweaks.sh" ]; then
+      _pass "tweaks.sh"
+      if grep -q 'hud-mod/usb_run.sh' "$STICK/tweaks.sh" 2>/dev/null; then _pass "tweaks.sh -> hud-mod/usb_run.sh ref"
+      else _fail "tweaks.sh does not reference hud-mod/usb_run.sh"; fi
+    else _fail "tweaks.sh: not found"; fi
+    echo "--- XSS fallback chain ---"
+    # 5. h dispatcher
+    if [ -f "$STICK/h" ]; then
+      _pass "dispatcher (h)"
+      if grep -q 'hud-mod/usb_run.sh' "$STICK/h" 2>/dev/null; then _pass "h -> hud-mod/usb_run.sh ref"
+      else _fail "h does not reference hud-mod/usb_run.sh"; fi
+    else _fail "dispatcher (h): not found"; fi
+    # 6. dataRetrieval_config.txt (pre-v59 fallback trigger)
+    if [ -f "$STICK/dataRetrieval_config.txt" ]; then _pass "dataRetrieval_config.txt"
+    else _warn "dataRetrieval_config.txt: not found (only needed for fw <v59)"; fi
+    # 7. XSS panel entry files
+    for xf in s dev.html js/run.js css/init.css; do
+      if [ -f "$STICK/$xf" ]; then _pass "xss: $xf"
+      else _fail "xss: $xf not found"; fi
+    done
+    # 8. mp3 triggers (at least one needed for XSS via media player)
+    mp3_count=0
+    for letter in a b c d; do
+      [ -f "$STICK/$letter.mp3" ] && mp3_count=$((mp3_count + 1))
+    done
+    if [ "$mp3_count" -ge 1 ]; then _pass "mp3 triggers: $mp3_count/4"
+    else _fail "no mp3 trigger files in stick root"; fi
+    echo "--- hud-mod package ---"
+    # 9. core scripts
+    for sf in usb_run.sh install.sh uninstall.sh VERSION; do
+      if [ -f "$D/$sf" ]; then _pass "hud-mod/$sf"
+      else _fail "hud-mod/$sf: not found"; fi
+    done
+    # 10. MD5SUMS integrity
+    if [ ! -f "$D/MD5SUMS" ]; then
+      _fail "hud-mod/MD5SUMS: not found"
+    else
+      md5_bad=""
+      while read -r sum name; do
+        [ -n "$name" ] || continue
+        got=$(md5sum "$D/$name" 2>/dev/null | cut -d' ' -f1)
+        [ "$got" = "$sum" ] || md5_bad="$md5_bad $name"
+      done < "$D/MD5SUMS"
+      if [ -z "$md5_bad" ]; then _pass "MD5SUMS: all files match"
+      else _fail "MD5SUMS: corrupted:$md5_bad"; fi
+    fi
+    echo "--- sanity ---"
+    # 11. No AppleDouble junk (breaks the CMU's reflash scanner)
+    ad_count=$(find "$STICK" -name '._*' 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$ad_count" -eq 0 ]; then _pass "no AppleDouble (._*) junk"
+    else _fail "$ad_count AppleDouble (._*) files — will break the CMU"; fi
+    # 12. VERSION readable
+    ver=$(cat "$D/VERSION" 2>/dev/null | tr -d '[:space:]')
+    [ -n "$ver" ] && echo "INFO version: $ver"
+    echo "=== selftest: $ok passed, $fail failed ==="
+    exit $rc ;;
+  *) echo "usage: $0 install|uninstall|status|check|selftest"; exit 2 ;;
 esac
 # --- one copy only ----------------------------------------------------------
 # The lock holds the owner's pid, so a run that died (the unit kept /tmp) does
@@ -503,9 +583,49 @@ explain_install_failure() {
 # a long run must not trip the hardware watchdog (same as the KidMixer USB installer)
 echo 1 > "/sys/class/gpio/Watchdog Disable/value" 2>/dev/null
 
+# ============================================================================
+#  Pre-install backup — snapshot every file install.sh will touch, plus the
+#  read-only config XMLs the shims use for auto-detection, onto the USB stick.
+#  Runs in the numbered $RUN folder so each install keeps its own backup.
+# ============================================================================
+backup_to_usb() {
+  BDIR="$RUN/backup"
+  mkdir -p "$BDIR/data_persist" "$BDIR/etc" "$BDIR/jci_sm" "$BDIR/jci_settings" 2>/dev/null
+  panel "Backing up system files to USB..."
+  log "--- backup_to_usb -> $BDIR"
+  _bc=0
+  _bcp() {  # src dst-subdir
+    [ -f "$1" ] || { log "  skip (not found): $1"; return; }
+    d="$BDIR/${2:-.}"
+    mkdir -p "$d" 2>/dev/null
+    cp -a "$1" "$d/" && { _bc=$((_bc + 1)); log "  backup $1 -> $d/"; }
+  }
+  # files that install.sh will MODIFY
+  _bcp /jci/sm/sm.conf                       jci_sm
+  _bcp /jci/sm/sm_WCP.conf                   jci_sm
+  _bcp /etc/devmgr_config_master.xml         etc
+  _bcp /etc/aap_system_attributes.xml        etc
+  _bcp /etc/aap_system_attributes_UCP.xml    etc
+  _bcp /data_persist/hud_config              data_persist
+  # previous shim versions (if upgrading)
+  for s in $SHIMS; do
+    _bcp "/data_persist/oem-aa-mod/libpatch-$s.so" data_persist
+  done
+  _bcp /data_persist/oem-aa-mod/libpatch.conf data_persist
+  # config decision files the shims read (read-only rootfs, for diagnostics)
+  _bcp /jci/settings/configurations/blm_settings-system.xml   jci_settings
+  _bcp /jci/settings/configurations/maz_cmu-root.xml          jci_settings
+  _bcp /jci/version.ini                                       jci_settings
+  panel "Backed up $_bc file(s) to USB."
+  log "--- backup_to_usb: $_bc file(s)"
+  unset _bc _bcp BDIR
+}
+
 case "$ACTION" in
 install)
-  dialog "[1/3]  Verifying USB files...\n[2/3]  Install patch\n[3/3]  Reboot"
+  dialog "[1/4]  Backing up system files...\n[2/4]  Verify USB\n[3/4]  Install patch\n[4/4]  Reboot"
+  backup_to_usb
+  dialog "[1/4]  Backup done\n[2/4]  Verifying USB files...\n[3/4]  Install patch\n[4/4]  Reboot"
   bad=""
   [ -f "$D/MD5SUMS" ] || bad=" MD5SUMS"
   while read -r sum name; do
@@ -517,7 +637,7 @@ install)
     result E1 "Damaged file(s) on the USB stick:" "$bad" "Copy the stick again with the toolkit. Nothing was changed."
     finish 1
   fi
-  dialog "[1/3]  USB files OK\n[2/3]  Installing patch...\n[3/3]  Reboot"
+  dialog "[1/4]  Backup done\n[2/4]  USB files OK\n[3/4]  Installing patch...\n[4/4]  Reboot"
   sh "$D/install.sh"
   if grep -q 'DONE\. Reboot' "$LOG"; then
     # one of the two AA XMLs being skipped is normal (they target different
@@ -525,7 +645,7 @@ install)
     warn=$(grep 'WARNING' "$LOG" | grep -v 'fine if the other XML installed' | head -1 | sed 's/.*WARNING: //' | cut -c1-90)
     grep -q 'installed /etc/aap_system_attributes' "$LOG" || \
       warn="Android Auto XML not installed: AA HUD guidance may not work"
-    dialog "[1/3]  USB files OK\n[2/3]  Patch installed\n[3/3]  Rebooting..."
+    dialog "[1/4]  Backup done\n[2/4]  USB files OK\n[3/4]  Patch installed\n[4/4]  Rebooting..."
     result OK "HUD patch installed." "${warn:+Note: $warn}" "Screen will go dark for ~2 min — this is normal."
     finish 0
   fi

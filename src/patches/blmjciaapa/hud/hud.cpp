@@ -9,7 +9,9 @@
 #include "hud.h"
 #include "nav16_rx.h"        // receiver lifecycle/seen + re-exported hud_nav16 API
                              // (HudNav16Sink, AaGuidance/Position/Status, AaLane, mappers)
-#include "common/config.h"   // libpatch_config::hud_transport()
+#include "common/config.h"      // libpatch_config::hud_transport()
+#include "common/hud_config.h"  // user-set traffic side (fallback)
+#include "common/cmu_config.h"  // CMU factory Destination (auto-detect)
 
 // HUD transport selection. Two transports send our guidance to the
 // HUD by different routes:
@@ -37,23 +39,23 @@
 
 namespace {
 
-// === [v2.6.0] User config — set by installer, read once at startup ===========
+// === [v2.7.1] Traffic side — auto-detected from CMU, hud_config as override ==
 bool g_hud_lht = false;   // true = left-hand traffic (UK/AU/JP)
 
 void read_hud_config()
 {
-    FILE *f = std::fopen("/data_persist/hud_config", "r");
-    if (!f) {
-        LOGD("hud config: /data_persist/hud_config not found — defaults (RHT)");
-        return;
+    hud_config::load();
+    cmu_config::load();
+
+    if (hud_config::instance().file_found) {
+        g_hud_lht = hud_config::is_lht();
+        LOGD("hud config: traffic_side=%s (from /data_persist/hud_config)",
+             g_hud_lht ? "LHT" : "RHT");
+    } else {
+        g_hud_lht = cmu_config::is_lht();
+        LOGD("hud config: traffic_side=%s (auto-detect: Destination=%d)",
+             g_hud_lht ? "LHT" : "RHT", cmu_config::instance().destination);
     }
-    char line[64];
-    while (std::fgets(line, sizeof(line), f)) {
-        if (std::strncmp(line, "traffic_side=LHT", 16) == 0)
-            g_hud_lht = true;
-    }
-    std::fclose(f);
-    LOGD("hud config: traffic_side=%s", g_hud_lht ? "LHT" : "RHT");
 }
 
 // Transport forwarders — bind once to the configured backend, then stay

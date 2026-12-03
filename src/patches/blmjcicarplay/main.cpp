@@ -18,6 +18,7 @@
 
 #include "patch.h"
 #include "common/hud_config.h"
+#include "common/cmu_config.h"
 
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -145,6 +146,7 @@ static void on_load(void)
     }
     g_enabled = true;
     hud_config::load();
+    cmu_config::load();
     // Open the bring-up log file (stderr is swallowed by syslog-ng). Append so
     // multiple boots accumulate; line-buffered so tail -f sees lines live.
     g_logf = std::fopen("/tmp/carplay_bridge.log", "a");

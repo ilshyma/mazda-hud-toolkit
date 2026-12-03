@@ -53,6 +53,7 @@
 #include "patch.h"
 #include "hud/hud_send.h"
 #include "common/hud_config.h"
+#include "common/cmu_config.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -156,9 +157,9 @@ bool        g_last_head_valid = false;
 Maneuver classify(uint32_t mtype, uint32_t junctionType,
                   int32_t junctionAngle, uint32_t driveSide)
 {
-    // hud_config traffic_side overrides the per-message driveSide
-    if (hud_config::instance().loaded)
-        driveSide = hud_config::is_lht() ? 1u : 0u;
+    // [v2.7.1] Trust Apple's protocol-provided driveSide (0=RHT, 1=LHT).
+    // The old hud_config override killed the signal and always showed RHT
+    // when /data_persist/hud_config was missing (loaded=true, lht=false).
     Maneuver m{EV_STRAIGHT, SIDE_NONE, 0, 0};
 
     // Roundabout: by maneuverType OR the junctionType flag. The HUD picks a directional
@@ -379,7 +380,11 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
             int32_t dist = (int32_t)(*reinterpret_cast<const uint32_t *>(b + kGuidanceDistOff));
             if (dist > 0 && dist <= 100000) {
                 int32_t  disp; uint32_t unit;
-                if (hud_config::is_mph()) {
+                // [v2.7.1] hud_config (explicit user) → cmu_config (factory XML) → default KM
+                bool mph = hud_config::instance().file_found
+                               ? hud_config::is_mph()
+                               : cmu_config::is_mph();
+                if (mph) {
                     int32_t ft = dist * 3281 / 1000;  // meters -> feet (approx)
                     if (ft < 1000) { unit = 6; disp = ft * 1000; }   // feet (DISPLAY_DISTANCE_UNIT 6)
                     else           { unit = 5; disp = dist * 10 / 16; }  // miles (approx m->mi*10)

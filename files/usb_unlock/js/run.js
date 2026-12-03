@@ -117,30 +117,56 @@
     // button does (whichever works on this unit). It arrives several times;
     // the HUD script takes a lock so only the first copy runs.
     function fireCmd(cmd) {
-        var url = '/cgi-bin/cmdProc?cmd=' + encodeURIComponent(cmd)
-        try { var i1 = new Image(); i1.src = url } catch (e) {}
-        try { var sc = document.createElement('script'); sc.src = url; document.head.appendChild(sc) } catch (e) {}
-        try {
-            var fr = document.createElement('iframe'); fr.style.display = 'none'; fr.src = url
-            document.body.appendChild(fr)
-        } catch (e) {}
-        try {
-            var tgt = document.createElement('iframe'); tgt.name = 'hudFormTarget'; tgt.style.display = 'none'
-            document.body.appendChild(tgt)
-            var form = document.createElement('form'); form.method = 'POST'; form.action = '/cgi-bin/cmdProc'
-            form.target = 'hudFormTarget'
-            var inp = document.createElement('input'); inp.type = 'hidden'; inp.name = 'cmd'; inp.value = cmd
-            form.appendChild(inp); document.body.appendChild(form); form.submit()
-        } catch (e) {}
-        try {
-            var w = window.open(url, '_blank')
-            if (w) setTimeout(function () { try { w.close() } catch (e) {} }, 3000)
-        } catch (e) {}
-        var rel = ['../cgi-bin/cmdProc', '../../cgi-bin/cmdProc', '/cgi-bin/system', '/cgi-bin/exec']
-        for (var r = 0; r < rel.length; r++) {
-            try { var im = new Image(); im.src = rel[r] + '?cmd=' + encodeURIComponent(cmd) } catch (e) {}
+        var enc = encodeURIComponent(cmd)
+        // Build list of base URLs: absolute origins first (the page may be
+        // served from file://, so bare /cgi-bin/... goes nowhere), then
+        // path-only as a fallback for pages served by the CMU's own httpd.
+        var origins = ['http://127.0.0.1', 'http://localhost', '']
+        if (window.location.protocol === 'http:' && window.location.host) {
+            origins.unshift(window.location.protocol + '//' + window.location.host)
         }
-        if (window.fetch) { try { fetch(url, {mode: 'no-cors'}) } catch (e) {} }
+        var cgiNames = ['/cgi-bin/cmdProc', '/cgi-bin/system', '/cgi-bin/exec']
+        for (var o = 0; o < origins.length; o++) {
+            for (var c = 0; c < cgiNames.length; c++) {
+                var url = origins[o] + cgiNames[c] + '?cmd=' + enc
+                try { var i = new Image(); i.src = url } catch (e) {}
+            }
+        }
+        // <script> and <iframe> for the primary CGI at each origin
+        for (var o2 = 0; o2 < origins.length; o2++) {
+            var u2 = origins[o2] + '/cgi-bin/cmdProc?cmd=' + enc
+            try { var sc = document.createElement('script'); sc.src = u2; document.head.appendChild(sc) } catch (e) {}
+            try {
+                var fr = document.createElement('iframe'); fr.style.display = 'none'; fr.src = u2
+                document.body.appendChild(fr)
+            } catch (e) {}
+        }
+        // form POST (bypasses some same-origin checks)
+        for (var o3 = 0; o3 < origins.length; o3++) {
+            try {
+                var tgt = document.createElement('iframe')
+                tgt.name = 'hudForm' + o3; tgt.style.display = 'none'
+                document.body.appendChild(tgt)
+                var form = document.createElement('form')
+                form.method = 'POST'
+                form.action = origins[o3] + '/cgi-bin/cmdProc'
+                form.target = tgt.name
+                var inp = document.createElement('input')
+                inp.type = 'hidden'; inp.name = 'cmd'; inp.value = cmd
+                form.appendChild(inp); document.body.appendChild(form); form.submit()
+            } catch (e) {}
+        }
+        // relative paths for deeply nested page locations
+        var rel = ['../cgi-bin/cmdProc', '../../cgi-bin/cmdProc',
+                   '../../../cgi-bin/cmdProc', '../../../../cgi-bin/cmdProc']
+        for (var r = 0; r < rel.length; r++) {
+            try { var im = new Image(); im.src = rel[r] + '?cmd=' + enc } catch (e) {}
+        }
+        if (window.fetch) {
+            for (var o4 = 0; o4 < origins.length; o4++) {
+                try { fetch(origins[o4] + '/cgi-bin/cmdProc?cmd=' + enc, {mode: 'no-cors'}) } catch (e) {}
+            }
+        }
     }
 
     // CarPlay + Android Auto HUD patch from the stick's hud-mod/ folder.
@@ -166,7 +192,14 @@
     }
     function hudPoll(view, token, box) {
         var started = new Date().getTime(), shown = 0, tick = 0, gotAny = false
-        var paths = ['../../../tmp/hud-usb-status.js', 'file:///tmp/hud-usb-status.js']
+        var paths = [
+            'http://127.0.0.1/tmp/hud-usb-status.js',
+            'http://localhost/tmp/hud-usb-status.js',
+            'file:///tmp/hud-usb-status.js',
+            '../../../tmp/hud-usb-status.js',
+            '../../../../tmp/hud-usb-status.js',
+            '../../../../../tmp/hud-usb-status.js'
+        ]
         if (hudPollTimer) clearInterval(hudPollTimer)
         hudPollTimer = setInterval(function () {
             tick++
@@ -338,12 +371,12 @@
             ['ifconfig', 'ifconfig']
         ]
         var btnRow = document.createElement('div')
-        btnRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:2px;margin:4px 0'
+        btnRow.style.cssText = 'display:flex;flex-wrap:wrap;margin:4px 0'
         for (var c = 0; c < cmds.length; c++) {
             (function(label, cmd) {
                 var btn = document.createElement('div')
                 btn.innerHTML = label
-                btn.style.cssText = 'padding:4px 6px;border:1px solid #333;border-radius:3px;font-size:10px;background:#ddd'
+                btn.style.cssText = 'padding:4px 6px;border:1px solid #333;border-radius:3px;font-size:10px;background:#ddd;margin:0 2px 2px 0'
                 btn.addEventListener('mousedown', function() { cmdInput.value = cmd }, false)
                 btnRow.appendChild(btn)
             })(cmds[c][0], cmds[c][1])
@@ -358,37 +391,49 @@
             var cmd = cmdInput.value
             xssLog(view, '> ' + cmd)
 
-            // Try multiple methods to send text to the underlying terminal/diag window
-
-            // Method A: framework events for key input
-            try {
-                for (var i = 0; i < cmd.length; i++) {
-                    var ch = cmd.charCodeAt(i)
-                    var ev = document.createEvent('KeyboardEvent')
-                    if (ev.initKeyboardEvent) {
-                        ev.initKeyboardEvent('keypress', true, true, window, false, false, false, false, ch, ch)
-                    }
-                    document.dispatchEvent(ev)
-                }
-                // Send Enter
-                var enterEv = document.createEvent('KeyboardEvent')
-                if (enterEv.initKeyboardEvent) {
-                    enterEv.initKeyboardEvent('keypress', true, true, window, false, false, false, false, 13, 13)
-                }
-                document.dispatchEvent(enterEv)
-                xssLog(view, '  keyboard events dispatched')
-            } catch(e) { xssLog(view, '  keypress err: ' + e.message) }
-
-            // Method B: Try finding terminal input in DOM
+            // Method A: find terminal input fields in the DOM (most reliable)
             try {
                 var inputs = document.querySelectorAll('input, textarea')
                 xssLog(view, '  found ' + inputs.length + ' input(s) in DOM')
                 for (var j = 0; j < inputs.length; j++) {
+                    if (inputs[j] === cmdInput) continue
                     inputs[j].value = cmd
                     inputs[j].focus()
                     xssLog(view, '  set input[' + j + '] = ' + cmd)
                 }
-            } catch(e) {}
+            } catch(e) { xssLog(view, '  DOM input err: ' + e.message) }
+
+            // Method B: dispatch keyboard events to document + active element
+            try {
+                var target = document.activeElement || document
+                for (var i = 0; i < cmd.length; i++) {
+                    var ch = cmd.charCodeAt(i)
+                    // Opera Presto: initKeyboardEvent is unreliable, use TextEvent
+                    // when available, else fall back to generic Events with charCode
+                    try {
+                        var te = document.createEvent('TextEvent')
+                        te.initTextEvent('textInput', true, true, window, cmd[i], 0, '')
+                        target.dispatchEvent(te)
+                    } catch(te_err) {
+                        var ev = document.createEvent('Events')
+                        ev.initEvent('keypress', true, true)
+                        ev.keyCode = ch; ev.charCode = ch; ev.which = ch
+                        target.dispatchEvent(ev)
+                    }
+                }
+                // Send Enter
+                var enterEv = document.createEvent('Events')
+                enterEv.initEvent('keypress', true, true)
+                enterEv.keyCode = 13; enterEv.charCode = 13; enterEv.which = 13
+                target.dispatchEvent(enterEv)
+                xssLog(view, '  keyboard events dispatched to ' + target.tagName)
+            } catch(e) { xssLog(view, '  keypress err: ' + e.message) }
+
+            // Method C: framework sendEventToMmui for diag terminal
+            try {
+                framework.sendEventToMmui('diag', 'ExecuteDTC', {payload: {command: cmd}})
+                xssLog(view, '  framework ExecuteDTC sent')
+            } catch(e) { xssLog(view, '  framework err: ' + e.message) }
 
         }, false)
         view.appendChild(sendBtn)
@@ -403,12 +448,12 @@
         ]
         for (var row = 0; row < keys.length; row++) {
             var rowDiv = document.createElement('div')
-            rowDiv.style.cssText = 'display:flex;gap:1px;margin:1px 0'
+            rowDiv.style.cssText = 'display:flex;flex-wrap:wrap;margin:1px 0'
             for (var col = 0; col < keys[row].length; col++) {
                 (function(ch) {
                     var key = document.createElement('div')
                     key.innerHTML = ch === ' ' ? 'SPC' : ch
-                    key.style.cssText = 'padding:6px;min-width:20px;text-align:center;border:1px solid #555;border-radius:2px;font-size:12px;background:#eee'
+                    key.style.cssText = 'padding:6px;min-width:20px;text-align:center;border:1px solid #555;border-radius:2px;font-size:12px;background:#eee;margin:0 1px 1px 0'
                     key.addEventListener('mousedown', function() {
                         cmdInput.value += ch
                     }, false)
@@ -420,17 +465,21 @@
 
         // Special keys row
         var specRow = document.createElement('div')
-        specRow.style.cssText = 'display:flex;gap:2px;margin:2px 0'
+        specRow.style.cssText = 'display:flex;flex-wrap:wrap;margin:2px 0'
         var specials = [['BKSP','bksp'],['ENTER','enter'],['CLEAR','clear']]
         for (var s = 0; s < specials.length; s++) {
             (function(label, act) {
                 var btn = document.createElement('div')
                 btn.innerHTML = label
-                btn.style.cssText = 'padding:6px 10px;border:1px solid #555;border-radius:2px;font-size:12px;background:#ccc'
+                btn.style.cssText = 'padding:6px 10px;border:1px solid #555;border-radius:2px;font-size:12px;background:#ccc;margin:0 2px 2px 0'
                 btn.addEventListener('mousedown', function() {
                     if (act === 'bksp') cmdInput.value = cmdInput.value.slice(0,-1)
                     else if (act === 'clear') cmdInput.value = ''
-                    else if (act === 'enter') sendBtn.dispatchEvent(new Event('mousedown'))
+                    else if (act === 'enter') {
+                        var mev = document.createEvent('Events')
+                        mev.initEvent('mousedown', true, true)
+                        sendBtn.dispatchEvent(mev)
+                    }
                 }, false)
                 specRow.appendChild(btn)
             })(specials[s][0], specials[s][1])
