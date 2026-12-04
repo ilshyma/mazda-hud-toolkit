@@ -57,9 +57,66 @@ CMU=cmu@192.168.53.1
 PORT=36000
 # One source of truth for the shipping toolkit version -- stamped into the
 # main-menu header and used by install/uninstall/usb_run on the CMU side.
-# Bump files/VERSION + files/unified/VERSION together with every release.
+# Single source of truth for the toolkit version: files/VERSION.
 MOD_VERSION=$(cat "$FILES/VERSION" 2>/dev/null | tr -d '[:space:]')
 : "${MOD_VERSION:=unknown}"
+
+# HUD configuration — traffic side (RHT/LHT) and speed units (KMH/MPH).
+# The shim reads /data_persist/hud_config at runtime; this file is a local
+# cache of the user's choices, written by prompt_hud_config().
+HUD_CFG_FILE="$DIR/.hud_config"
+
+prompt_hud_config() {
+  hdr "HUD configuration"
+  info "the shim auto-detects traffic side and speed units from the CMU."
+  info "override only if the auto-detection is wrong for your car."
+  echo
+  printf "  %s0%s  Auto-detect from CMU  %s[default]%s\n" "$C_BOLD" "$C_0" "$C_DIM" "$C_0"
+  printf "  %s1%s  Force right-hand traffic + km/h  (EU, US, …)\n" "$C_BOLD" "$C_0"
+  printf "  %s2%s  Force left-hand traffic  + mph   (UK, AU, …)\n" "$C_BOLD" "$C_0"
+  printf "  %s3%s  Custom (pick each setting)\n"                    "$C_BOLD" "$C_0"
+  echo
+  printf "HUD config > "
+  read HC_CH
+  case "$HC_CH" in
+    1) HUD_TRAFFIC_SIDE=RHT; HUD_SPEED_UNIT=KMH ;;
+    2) HUD_TRAFFIC_SIDE=LHT; HUD_SPEED_UNIT=MPH ;;
+    3)
+      echo
+      printf "  %s1%s  Right-hand traffic  %s2%s  Left-hand traffic\n" "$C_BOLD" "$C_0" "$C_BOLD" "$C_0"
+      printf "Traffic side > "
+      read TS_CH
+      case "$TS_CH" in
+        2) HUD_TRAFFIC_SIDE=LHT ;;
+        *) HUD_TRAFFIC_SIDE=RHT ;;
+      esac
+      printf "  %s1%s  km/h  %s2%s  mph\n" "$C_BOLD" "$C_0" "$C_BOLD" "$C_0"
+      printf "Speed unit > "
+      read SU_CH
+      case "$SU_CH" in
+        2) HUD_SPEED_UNIT=MPH ;;
+        *) HUD_SPEED_UNIT=KMH ;;
+      esac
+      ;;
+    *) HUD_TRAFFIC_SIDE=AUTO; HUD_SPEED_UNIT=AUTO ;;
+  esac
+  if [ "$HUD_TRAFFIC_SIDE" = "AUTO" ]; then
+    rm -f "$HUD_CFG_FILE"
+    ok "auto-detect — no hud_config override"
+  else
+    printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > "$HUD_CFG_FILE"
+    ok "saved: traffic_side=$HUD_TRAFFIC_SIDE  speed_unit=$HUD_SPEED_UNIT"
+  fi
+}
+
+load_hud_config() {
+  if [ -f "$HUD_CFG_FILE" ]; then
+    HUD_TRAFFIC_SIDE=$(awk -F= '/^traffic_side=/{print $2}' "$HUD_CFG_FILE")
+    HUD_SPEED_UNIT=$(awk -F= '/^speed_unit=/{print $2}' "$HUD_CFG_FILE")
+  fi
+  : "${HUD_TRAFFIC_SIDE:=AUTO}"
+  : "${HUD_SPEED_UNIT:=AUTO}"
+}
 
 # Expected md5 of shipped payloads (used to verify what's on the CMU after copy)
 MD5_SO_PURE=0ce29da4f16f72b0b8f931bee88ff332
@@ -102,6 +159,11 @@ hdr(){  echo; printf "%s═══ %s ═══%s\n" "$C_BC" "$*" "$C_0"; }
 # 1) Create USB unlock stick — number-picker (no path typing, no /dev/ mistakes)
 make_usb() {
   hdr "Create USB unlock stick"
+
+  # Ask traffic side + speed unit before touching any disk — the answers go
+  # onto the stick as hud-mod/hud_config so the in-car installer deploys them.
+  prompt_hud_config
+
   info "detecting external USB drives..."
   echo
 
@@ -213,9 +275,13 @@ make_usb() {
   # short "sh /mnt/sda1/h <action> <token>" through the CGI (the CGI has a
   # URL-length limit, so the command must be SSH-sized).
   if [ -f "$UNIFIED/usb_run.sh" ]; then
-    ( export COPYFILE_DISABLE=1 && mkdir -p /Volumes/MZD/hud-mod && cp "$UNIFIED/"* /Volumes/MZD/hud-mod/ ) || {
+    ( export COPYFILE_DISABLE=1 && mkdir -p /Volumes/MZD/hud-mod && cp "$UNIFIED/"* /Volumes/MZD/hud-mod/ && cp "$FILES/VERSION" /Volumes/MZD/hud-mod/VERSION ) || {
       err "copy of hud-mod failed"; return 1;
     }
+    load_hud_config
+    if [ "$HUD_TRAFFIC_SIDE" != "AUTO" ]; then
+      printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > /Volumes/MZD/hud-mod/hud_config
+    fi
   fi
   if [ -f "$FILES/usb_unlock/h" ]; then
     ( export COPYFILE_DISABLE=1 && cp "$FILES/usb_unlock/h" /Volumes/MZD/h ) || {
@@ -292,6 +358,13 @@ make_usb() {
       problems=$((problems+1))
     fi
   done
+  # Verify VERSION on the stick (copied from files/VERSION, not from UNIFIED).
+  if [ -f "$FILES/VERSION" ]; then
+    if [ "$(md5 -q "$FILES/VERSION" 2>/dev/null)" != "$(md5 -q "/Volumes/MZD/hud-mod/VERSION" 2>/dev/null)" ]; then
+      err "  MISSING/CORRUPT: hud-mod/VERSION"
+      problems=$((problems+1))
+    fi
+  fi
   # Verify .up injection payloads exist on the stick.
   local up_count
   up_count=$(find /Volumes/MZD -maxdepth 1 -name '*.up' 2>/dev/null | wc -l | tr -d ' ')
@@ -848,13 +921,13 @@ validate() {
 # ============================================================================
 #  MAIN FLOW — menu U / R  (CarPlay + Android Auto, one patch)
 # ============================================================================
-# files/unified/ is the release package of the unified branch
+# files/hud/ is the release package of the unified branch
 # (github.com/ilshyma/mazda-carplay-hud/tree/unified-carplay-aa):
 #   4 shims — CarPlay (blmjcicarplay), Android Auto (blmjciaapa + aap_service)
 #   and the svcjcinavi HUD arbiter that gives both phones the stock-nav speed
 #   limit — plus its own install.sh / uninstall.sh, libpatch.conf and the AA
 #   system-attribute XMLs. MD5SUMS pins the shims.
-UNIFIED="$FILES/unified"
+UNIFIED="$FILES/hud"
 UNIFIED_REMOTE=/tmp/hud-mod
 UNIFIED_DIR=/data_persist/oem-aa-mod
 
@@ -875,6 +948,12 @@ unified_push() {
     fi
     push_verify "$f" "$UNIFIED_REMOTE/$(basename "$f")" "$want" || return 1
   done
+  # VERSION lives in files/, not in UNIFIED — push it separately.
+  if [ -f "$FILES/VERSION" ]; then
+    local vwant
+    vwant=$(md5 -q "$FILES/VERSION" 2>/dev/null || md5sum "$FILES/VERSION" | awk '{print $1}')
+    push_verify "$FILES/VERSION" "$UNIFIED_REMOTE/VERSION" "$vwant" || return 1
+  fi
 }
 
 validate_unified() {
@@ -921,6 +1000,17 @@ install_unified() {
   echo
   info "1/3 · copying the package (md5-verified)"
   unified_push || { err "aborted — package did not land correctly, nothing was changed"; return 1; }
+
+  load_hud_config
+  if [ "$HUD_TRAFFIC_SIDE" != "AUTO" ]; then
+    info "  hud_config: traffic_side=$HUD_TRAFFIC_SIDE speed_unit=$HUD_SPEED_UNIT"
+    printf "traffic_side=%s\nspeed_unit=%s\n" "$HUD_TRAFFIC_SIDE" "$HUD_SPEED_UNIT" > /tmp/hud_config_local
+    $SCP /tmp/hud_config_local "$CMU:$UNIFIED_REMOTE/hud_config" 2>/dev/null
+    rm -f /tmp/hud_config_local
+  else
+    info "  hud_config: auto-detect from CMU settings"
+    $SSH "rm -f $UNIFIED_REMOTE/hud_config" 2>/dev/null
+  fi
 
   info "2/3 · running the installer on the CMU"
   local log
@@ -1431,13 +1521,15 @@ while :; do
   echo
   printf "%s Mazda CMU HUD toolkit — CarPlay + Android Auto  %sv%s%s\n" "$C_BOLD" "$C_DIM" "$MOD_VERSION" "$C_0"
   printf "%s══════════════════════════════════════════════════════════%s\n" "$C_BG" "$C_0"
-  printf "  %s1%s   Create USB stick  (SSH unlock + HUD patch on one stick)\n" "$C_BOLD" "$C_0"
+  printf "  %s1%s   Create USB stick  (unlock + HUD patch — no laptop needed)\n" "$C_BOLD" "$C_0"
+  printf "%s══════════════════════════════════════════════════════════%s\n" "$C_BG" "$C_0"
+  printf "  %sAlready have SSH + Wi-Fi access to the head unit?%s\n"             "$C_DIM" "$C_0"
   printf "  %s2%s   Backup CMU\n"                                               "$C_BOLD" "$C_0"
   printf "  %s3%s   Rollback  (remove every HUD patch, back to stock)\n"        "$C_BOLD" "$C_0"
   printf "  %s4%s   Install HUD patch  (CarPlay + Android Auto)\n"              "$C_BOLD" "$C_0"
+  printf "  %sB%s   Bootstrap SSH key  (first time only)\n"                     "$C_BOLD" "$C_0"
+  printf "  %sA%s   Advanced options\n"                                         "$C_BOLD" "$C_0"
   printf "%s══════════════════════════════════════════════════════════%s\n" "$C_BG" "$C_0"
-  printf "  %sB%s   Bootstrap SSH key  (first time only — install the id_rsa_cmu key)\n" "$C_BOLD" "$C_0"
-  printf "  %sA%s   Advanced options\n" "$C_BOLD" "$C_0"
   printf "  %s0%s   Exit\n"             "$C_BOLD" "$C_0"
   echo
   printf "> "

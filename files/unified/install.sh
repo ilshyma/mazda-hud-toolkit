@@ -25,10 +25,9 @@ set -u
 TAG="[hud-mod install]"
 SRC=$(cd "$(dirname "$0")" && pwd)
 # Toolkit version -- stamped into run.log so every log tells us exactly which
-# shim bundle produced it. Bump files/VERSION + files/unified/VERSION
-# whenever a new release goes out and the number flows through here, the
-# uninstaller, usb_run.sh (on-screen FACTS line + system.txt header), and
-# the toolkit menus. Unknown-fallback keeps us safe if the file is missing.
+# shim bundle produced it. The single source of truth is files/VERSION in the
+# repo; the toolkit copies it here at USB-build time. Unknown-fallback keeps
+# us safe if the file is missing.
 MOD_VERSION=$(cat "$SRC/VERSION" 2>/dev/null | tr -d '[:space:]')
 : "${MOD_VERSION:=unknown}"
 MOD_DIR=/data_persist/oem-aa-mod
@@ -214,7 +213,16 @@ rm -f /data_persist/splim_udpd_start.sh /data_persist/cp-hud-mod/splim_udpd \
       /data_persist/cp-hud-mod/splim_bridge.sh /data_persist/splim /tmp/splim_v16_last
 rm -rf /tmp/splim_v16_cache
 
+# --- 6) hud_config (traffic side + speed unit for the shim) ------------------
+if [ -f "$SRC/hud_config" ]; then
+  # strip CR: toolkit.bat writes the file with CRLF line endings
+  tr -d '\r' < "$SRC/hud_config" > /data_persist/hud_config
+  chmod 0644 /data_persist/hud_config
+  log "installed /data_persist/hud_config: $(cat /data_persist/hud_config | tr '\n' ' ')"
+fi
+
 # --- done --------------------------------------------------------------------
+echo "$MOD_VERSION" > "$MOD_DIR/.version"
 sync
 mount -o remount,ro / 2>/dev/null
 echo ""

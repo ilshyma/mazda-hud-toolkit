@@ -69,7 +69,7 @@ chcp 65001 >nul 2>&1
 set "DIR=%~dp0"
 set "FILES=%DIR%files"
 set "KEY=%DIR%id_rsa_cmu"
-set "UNIFIED=%FILES%\unified"
+set "UNIFIED=%FILES%\hud"
 set "CMU=cmu@192.168.53.1"
 set "PORT=36000"
 set "UNIFIED_REMOTE=/tmp/hud-mod"
@@ -120,6 +120,11 @@ if errorlevel 1 (echo. & echo ERROR: powershell.exe not found. ^(Highly unusual 
 :: Restrict key perms if the key exists (OpenSSH refuses world-readable keys).
 :: Silent no-op when the key is missing or already restricted.
 if exist "%KEY%" icacls "%KEY%" /inheritance:r /grant:r "%USERNAME%":R >nul 2>&1
+
+:: HUD configuration — traffic side (RHT/LHT) and speed unit (KMH/MPH).
+set "HUD_CFG_FILE=%DIR%.hud_config"
+set "HUD_TRAFFIC_SIDE=RHT"
+set "HUD_SPEED_UNIT=KMH"
 
 :: Detect elevation once (used by :usb to offer PowerShell auto-format).
 net session >nul 2>&1
@@ -310,6 +315,8 @@ exit /b 1
 :kidmixer_base
 if not exist "%FILES%\install.sh"                (echo %M_ERR%local file missing: install.sh                & exit /b 1)
 if not exist "%FILES%\libpatch-blmjcicarplay.so" (echo %M_ERR%local file missing: libpatch-blmjcicarplay.so & exit /b 1)
+call :md5_local "%FILES%\libpatch-blmjcicarplay.so"
+if /I not "!LMD5!"=="%MD5_SO_PURE%" (echo %M_ERR%libpatch-blmjcicarplay.so md5 mismatch: got !LMD5!, want %MD5_SO_PURE% -- re-download the toolkit & exit /b 1)
 echo %M_INFO%copying KidMixer install.sh + pure .so
 set /a KB_TRY=0
 :kidmixer_base_loop
@@ -318,9 +325,14 @@ if !KB_TRY! GTR 1 echo     retry !KB_TRY!/3...
 ssh %SSHOPTS% -p %PORT% %CMU% "mkdir -p /tmp/cp-hud-install" && ^
 scp %SSHOPTS% -P %PORT% "%FILES%\install.sh"                %CMU%:/tmp/cp-hud-install/ && ^
 scp %SSHOPTS% -P %PORT% "%FILES%\libpatch-blmjcicarplay.so" %CMU%:/tmp/cp-hud-install/
-if exist "%FILES%\VERSION" scp %SSHOPTS% -P %PORT% "%FILES%\VERSION" %CMU%:/tmp/cp-hud-install/ >nul 2>&1
+if errorlevel 1 goto kidmixer_base_fail
+if exist "%FILES%\VERSION" (
+  scp %SSHOPTS% -P %PORT% "%FILES%\VERSION" %CMU%:/tmp/cp-hud-install/
+  if errorlevel 1 goto kidmixer_base_fail
+)
 ssh %SSHOPTS% -p %PORT% %CMU% "cd /tmp/cp-hud-install && sh install.sh"
 if not errorlevel 1 exit /b 0
+:kidmixer_base_fail
 if !KB_TRY! LSS 3 (timeout /t 2 /nobreak >nul & goto kidmixer_base_loop)
 echo %M_ERR%KidMixer base install failed after 3 attempts
 exit /b 1
@@ -335,7 +347,7 @@ exit /b 1
 :: is the exact fix as toolkit.sh:wipe_speed_mod().
 :: ===========================================================================
 :wipe_speed_mod
-ssh %SSHOPTS% -p %PORT% %CMU% "pkill -9 splim_bridge 2>/dev/null; pkill -9 splim_udpd 2>/dev/null; kill -9 $(pgrep splim_udpd) 2>/dev/null; rm -f /data_persist/splim_udpd_start.sh /data_persist/cp-hud-mod/splim_bridge*.sh /data_persist/cp-hud-mod/splim_udpd /data_persist/cp-hud-mod/.variant /data_persist/splim /mnt/data_persist/splim /tmp/splim_v*_cache /tmp/splim_v*_last; rm -rf /tmp/splim_v*_cache; sleep 1; true" >nul 2>&1
+ssh %SSHOPTS% -p %PORT% %CMU% "pkill -9 splim_bridge 2>/dev/null; pkill -9 splim_udpd 2>/dev/null; kill -9 $(pgrep splim_udpd) 2>/dev/null; rm -f /data_persist/splim_udpd_start.sh /data_persist/cp-hud-mod/splim_bridge*.sh /data_persist/cp-hud-mod/splim_udpd /data_persist/cp-hud-mod/.variant /data_persist/splim /mnt/data_persist/splim /tmp/splim_v*_cache /tmp/splim_v*_last /tmp/splim_v*_tsr /tmp/splim_v*_nng /tmp/splim_v*_lanes; rm -rf /tmp/splim_v*_cache; sleep 1; true" >nul 2>&1
 exit /b 0
 
 :: ===========================================================================
@@ -414,12 +426,73 @@ echo %M_INFO%Next: option 2 ^(backup^), then option 4 ^(install HUD patch^).
 exit /b 0
 
 :: ===========================================================================
+:: HUD configuration prompts (traffic side + speed unit)
+:: ===========================================================================
+:prompt_hud_config
+echo.
+echo === HUD configuration ===
+echo %M_INFO%the shim auto-detects traffic side and speed units from the CMU.
+echo %M_INFO%override only if the auto-detection is wrong for your car.
+echo.
+echo   0  Auto-detect from CMU  [default]
+echo   1  Force right-hand traffic + km/h  ^(EU, US, ...^)
+echo   2  Force left-hand traffic  + mph   ^(UK, AU, ...^)
+echo   3  Custom ^(pick each setting^)
+echo.
+set "HC_CH="
+set /p "HC_CH=HUD config > "
+if "!HC_CH!"=="1" (
+  set "HUD_TRAFFIC_SIDE=RHT"
+  set "HUD_SPEED_UNIT=KMH"
+) else if "!HC_CH!"=="2" (
+  set "HUD_TRAFFIC_SIDE=LHT"
+  set "HUD_SPEED_UNIT=MPH"
+) else if "!HC_CH!"=="3" (
+  echo.
+  echo   1  Right-hand traffic   2  Left-hand traffic
+  set "TS_CH="
+  set /p "TS_CH=Traffic side > "
+  if "!TS_CH!"=="2" (set "HUD_TRAFFIC_SIDE=LHT") else (set "HUD_TRAFFIC_SIDE=RHT")
+  echo   1  km/h   2  mph
+  set "SU_CH="
+  set /p "SU_CH=Speed unit > "
+  if "!SU_CH!"=="2" (set "HUD_SPEED_UNIT=MPH") else (set "HUD_SPEED_UNIT=KMH")
+) else (
+  set "HUD_TRAFFIC_SIDE=AUTO"
+  set "HUD_SPEED_UNIT=AUTO"
+)
+if "!HUD_TRAFFIC_SIDE!"=="AUTO" (
+  if exist "!HUD_CFG_FILE!" del /q "!HUD_CFG_FILE!"
+  echo %M_OK%auto-detect -- no hud_config override
+) else (
+  > "!HUD_CFG_FILE!" echo traffic_side=!HUD_TRAFFIC_SIDE!
+  >> "!HUD_CFG_FILE!" echo speed_unit=!HUD_SPEED_UNIT!
+  echo %M_OK%saved: traffic_side=!HUD_TRAFFIC_SIDE!  speed_unit=!HUD_SPEED_UNIT!
+)
+exit /b 0
+
+:load_hud_config
+if exist "!HUD_CFG_FILE!" (
+  for /f "usebackq tokens=1,2 delims==" %%a in ("!HUD_CFG_FILE!") do (
+    if /I "%%a"=="traffic_side" set "HUD_TRAFFIC_SIDE=%%b"
+    if /I "%%a"=="speed_unit"   set "HUD_SPEED_UNIT=%%b"
+  )
+)
+if not defined HUD_TRAFFIC_SIDE set "HUD_TRAFFIC_SIDE=AUTO"
+if not defined HUD_SPEED_UNIT   set "HUD_SPEED_UNIT=AUTO"
+exit /b 0
+
+:: ===========================================================================
 :: 1) Create USB stick  --  removable drive picker, format (auto if admin,
 ::    otherwise manual), copy payload, md5-verify every critical file.
 :: ===========================================================================
 :usb
 echo.
 echo === Create USB stick ===
+
+:: Ask traffic side + speed unit before touching any disk.
+call :prompt_hud_config
+
 echo %M_INFO%detecting removable USB drives...
 echo.
 
@@ -452,6 +525,10 @@ set "CH="
 set /p "CH=> "
 if "!CH!"=="" (echo cancelled & exit /b 0)
 if "!CH!"=="0" (echo cancelled & exit /b 0)
+:: digits only -- CH is expanded at parse time into the variable name below
+set "CH_BAD="
+for /f "delims=0123456789" %%x in ("!CH!") do set "CH_BAD=1"
+if defined CH_BAD (echo %M_ERR%invalid choice & exit /b 1)
 set "TARGET=!DRIVE_%CH%!"
 if "!TARGET!"=="" (echo %M_ERR%invalid choice & exit /b 1)
 
@@ -519,9 +596,15 @@ if exist "%UNIFIED%\usb_run.sh" (
   echo %M_INFO%  copying CarPlay + Android Auto HUD patch to !TARGET!\hud-mod\
   xcopy /E /I /Y "%UNIFIED%\*" "!TARGET_BS!hud-mod\" >nul
   if errorlevel 1 (echo %M_ERR%copy of hud-mod failed & exit /b 1)
+  if exist "%FILES%\VERSION" copy /Y "%FILES%\VERSION" "!TARGET_BS!hud-mod\VERSION" >nul
   powershell -NoProfile -ExecutionPolicy Bypass -Command "$bad=0; Get-ChildItem -LiteralPath '%UNIFIED%' -File | ForEach-Object { $d = Join-Path '!TARGET_BS!hud-mod' $_.Name; if (-not (Test-Path -LiteralPath $d) -or (Get-FileHash -Algorithm MD5 -LiteralPath $_.FullName).Hash -ne (Get-FileHash -Algorithm MD5 -LiteralPath $d).Hash) { Write-Output ('  CORRUPT/MISSING: hud-mod\' + $_.Name); $bad++ } }; exit $bad"
   if errorlevel 1 (echo %M_ERR%hud-mod on the stick does not match the toolkit -- re-run option 1 & exit /b 1)
   echo %M_OK%  hud-mod verified
+  call :load_hud_config
+  if not "!HUD_TRAFFIC_SIDE!"=="AUTO" (
+    > "!TARGET_BS!hud-mod\hud_config" echo traffic_side=!HUD_TRAFFIC_SIDE!
+    >> "!TARGET_BS!hud-mod\hud_config" echo speed_unit=!HUD_SPEED_UNIT!
+  )
 )
 
 :: The 'h' dispatcher sits at the stick root; HUD buttons fire
@@ -743,6 +826,19 @@ for %%F in ("%UNIFIED%\*") do (
 :install_unified_done
 if "!UNIFIED_FAIL!"=="1" exit /b 1
 
+call :load_hud_config
+if not "!HUD_TRAFFIC_SIDE!"=="AUTO" (
+  echo %M_INFO%  hud_config: traffic_side=!HUD_TRAFFIC_SIDE! speed_unit=!HUD_SPEED_UNIT!
+  set "HUD_TMP=%TEMP%\hud_config_local"
+  > "!HUD_TMP!" echo traffic_side=!HUD_TRAFFIC_SIDE!
+  >> "!HUD_TMP!" echo speed_unit=!HUD_SPEED_UNIT!
+  scp %SSHOPTS% -P %PORT% "!HUD_TMP!" %CMU%:%UNIFIED_REMOTE%/hud_config >nul 2>&1
+  del /q "!HUD_TMP!" 2>nul
+) else (
+  echo %M_INFO%  hud_config: auto-detect from CMU settings
+  ssh %SSHOPTS% -p %PORT% %CMU% "rm -f %UNIFIED_REMOTE%/hud_config" >nul 2>&1
+)
+
 echo %M_INFO%2/3 . running the installer on the CMU
 set "INSTLOG=%TEMP%\hudmod_install.txt"
 ssh %SSHOPTS% -p %PORT% %CMU% "cd %UNIFIED_REMOTE% && sh install.sh" > "!INSTLOG!" 2>&1
@@ -877,7 +973,7 @@ set "PV_WANT=%MD5_SPLIM_LAUNCHER%"
 call :push_verify
 if errorlevel 1 (echo %M_ERR%aborted -- launcher did not land correctly & exit /b 1)
 
-ssh %SSHOPTS% -p %PORT% %CMU% "chmod +x /data_persist/cp-hud-mod/splim_udpd /data_persist/splim_udpd_start.sh; rm -f /data_persist/cp-hud-mod/splim_bridge.sh /data_persist/cp-hud-mod/splim_bridge_v*.sh; rm -f /mnt/data_persist/splim /data_persist/splim; echo legacy > /data_persist/cp-hud-mod/.variant"
+ssh %SSHOPTS% -p %PORT% %CMU% "chmod +x /data_persist/cp-hud-mod/splim_udpd /data_persist/splim_udpd_start.sh; rm -f /data_persist/cp-hud-mod/splim_bridge.sh /data_persist/cp-hud-mod/splim_bridge_v*.sh; rm -f /mnt/data_persist/splim /data_persist/splim; rm -f /mnt/data_persist/log/splim_v5.log /mnt/data_persist/log/splim_v6.log /mnt/data_persist/log/splim_v7.log /mnt/data_persist/log/splim_v8.log /mnt/data_persist/log/splim_v9.log /mnt/data_persist/log/splim_v10.log /mnt/data_persist/log/splim_v11.log /mnt/data_persist/log/splim_v12.log /mnt/data_persist/log/splim_v13.log /mnt/data_persist/log/splim_v14.log /mnt/data_persist/log/splim_v15.log; echo legacy > /data_persist/cp-hud-mod/.variant"
 
 echo %M_OK%legacy mod installed. Rebooting...
 ssh %SSHOPTS% -p %PORT% %CMU% "sync && reboot" >nul 2>&1
