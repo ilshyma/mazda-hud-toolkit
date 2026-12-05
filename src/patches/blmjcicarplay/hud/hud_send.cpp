@@ -289,13 +289,12 @@ constexpr uint8_t kTurnIcons[20][3] = {
 // glyphs at IDs 37..48 and 49..60.
 uint8_t roundabout_icon(int32_t degrees, int32_t side_index_lr)
 {
-    // [BUILD-20] Reflect + 180° offset BEFORE bucketing into 12 × 30° sectors.
-    // The Mazda HUD roundabout bank's sector 0 (icon 37/49) points DOWN (6 o'clock =
-    // the entry leg) and its sector index runs COUNTER-clockwise, whereas iAP2
-    // junctionElementExitAngle is 0=straight-ahead, +=right/CW. So feed d = 180 - bearing.
-    // Verified LIVE on the HUD via /tmp/hudtest (RHT bank 37..48): straight(0)->icon43=UP,
-    // right(+90)->icon40=RIGHT, left(270)->icon46=LEFT, behind(180)->icon37=DOWN.
-    // (d+15)/30 rounds to nearest 30°; %12 wraps [345,360) back to sector 0.
+    // [BUILD-20] 180° offset + reflect for CCW bank (RHT). Sector 0 = entry
+    // (6 o'clock), indices run CCW; iAP2 angle is 0=straight, +=right/CW.
+    // Verified LIVE (RHT bank 37..48): straight→43, right→40, left→46, behind→37.
+    // [v2.7.3] CW bank (LHT) indices run CW — same dir as angles — so negate
+    // degrees to cancel the reflect. Without this, UK exits are mirrored L↔R.
+    if (side_index_lr == 0) degrees = -degrees;
     int32_t d = (180 - degrees) % 360;
     if (d < 0) d += 360;
     uint8_t nearest = static_cast<uint8_t>(((d + 15) / 30) % 12);
