@@ -40,8 +40,7 @@
 #include "hud_send.h"
 #include "../oem/libjcivbsnaviclient.h"   // OEM transport (libjcidbus + VBS_NAVI_*)
 #include "common/hud_share.h"              // OEM speed + CarPlay-active hand-off with the svcjcinavi shim
-#include "common/hud_config.h"             // [v2.7.3] traffic_side from /data_persist/hud_config
-#include "common/cmu_config.h"             // [v2.7.3] auto-detect LHT from CMU Destination
+#include "common/hud_log.h"                // persistent HUD activity log (5 MB rotation)
 
 #include <cstring>
 #include <atomic>
@@ -60,25 +59,6 @@
 extern "C" void nav_request_reset(void);
 
 namespace {
-
-// === [v2.7.3] Traffic side — auto-detected from CMU, hud_config as override ==
-bool g_hud_lht = false;   // true = left-hand traffic (UK/AU/JP)
-
-void read_hud_config()
-{
-    hud_config::load();
-    cmu_config::load();
-
-    if (hud_config::instance().file_found) {
-        g_hud_lht = hud_config::is_lht();
-        LOGD("hud config: traffic_side=%s (from /data_persist/hud_config)",
-             g_hud_lht ? "LHT" : "RHT");
-    } else {
-        g_hud_lht = cmu_config::is_lht();
-        LOGD("hud config: traffic_side=%s (auto-detect: Destination=%d)",
-             g_hud_lht ? "LHT" : "RHT", cmu_config::instance().destination);
-    }
-}
 
 // ===== [VN-PATCH] Vietnamese UTF-8 normalization =============================
 //
@@ -308,19 +288,19 @@ constexpr uint8_t kTurnIcons[20][3] = {
 // 37 (right-hand traffic) and 49 (left-hand traffic) come from
 // the reference implementation; the HUD ECU has roundabout
 // glyphs at IDs 37..48 and 49..60.
-uint8_t roundabout_icon(int32_t degrees, bool lht)
+uint8_t roundabout_icon(int32_t degrees, int32_t side_index_lr)
 {
-    // [BUILD-20] 180° offset + reflect for CCW bank (RHT). Sector 0 = entry
-    // (6 o'clock), indices run CCW; iAP2 angle is 0=straight, +=right/CW.
-    // Verified LIVE (RHT bank 37..48): straight→43, right→40, left→46, behind→37.
-    // [v2.7.3] CW bank (LHT) indices run CW — same dir as angles — so negate
-    // degrees to cancel the reflect. Without this, UK exits are mirrored L↔R.
-    // Bank selected by hud_config/cmu_config, NOT per-maneuver turn_side.
-    if (lht) degrees = -degrees;
+    // [BUILD-20] Reflect + 180° offset BEFORE bucketing into 12 × 30° sectors.
+    // The Mazda HUD roundabout bank's sector 0 (icon 37/49) points DOWN (6 o'clock =
+    // the entry leg) and its sector index runs COUNTER-clockwise, whereas iAP2
+    // junctionElementExitAngle is 0=straight-ahead, +=right/CW. So feed d = 180 - bearing.
+    // Verified LIVE on the HUD via /tmp/hudtest (RHT bank 37..48): straight(0)->icon43=UP,
+    // right(+90)->icon40=RIGHT, left(270)->icon46=LEFT, behind(180)->icon37=DOWN.
+    // (d+15)/30 rounds to nearest 30°; %12 wraps [345,360) back to sector 0.
     int32_t d = (180 - degrees) % 360;
     if (d < 0) d += 360;
     uint8_t nearest = static_cast<uint8_t>(((d + 15) / 30) % 12);
-    uint8_t offset  = lht ? 49 : 37;
+    uint8_t offset  = (side_index_lr == 0) ? 49 : 37;
     return static_cast<uint8_t>(nearest + offset);
 }
 
@@ -570,7 +550,8 @@ bool send_one(const NaviSnapshot &cur,
     if (distance_changed || splim_changed || force) {
         uint32_t icon = 0;
         if (cur.turn_event == 13 /*TURN_ROUNDABOUT_ENTER_AND_EXIT*/) {
-            icon = roundabout_icon(cur.turn_angle, g_hud_lht);
+            int32_t side_lr = (cur.turn_side == 1) ? 0 : 1;
+            icon = roundabout_icon(cur.turn_angle, side_lr);
         } else if (cur.turn_event < 20) {
             int32_t side_idx = static_cast<int32_t>(cur.turn_side) - 1;
             if (side_idx < 0 || side_idx > 2) side_idx = 2;
@@ -629,6 +610,12 @@ bool send_one(const NaviSnapshot &cur,
              road.c_str(), static_cast<unsigned>(msg2.syncBit));
         int rc = VBS_NAVI_TMC_SetHUD_Display_Msg2(g_conn, &msg2, nullptr, nullptr, nullptr);
         if (rc != 0) { LOGE("hud_send: SetHUD_Display_Msg2 failed rc=%d", rc); return false; }
+        HUD_LOG("CP", "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
+                static_cast<unsigned>(disp.nextManeuverInfo),
+                static_cast<unsigned>(disp.distanceValue),
+                static_cast<unsigned>(disp.distanceUnit),
+                static_cast<unsigned>(disp.displaySpeedLimit),
+                road.c_str());
     }
     return true;
 }
@@ -1056,14 +1043,11 @@ void hud_send_start(void)
         LOGD("hud_send_start: already running");
         return;
     }
-
-    // [v2.7.3] Read traffic side config once at startup (same logic as AA shim).
-    read_hud_config();
-
     // Keep session start cheap: spawn the sender thread and return
     // immediately. ALL D-Bus work (connect, HUD-presence probe, bus attach)
     // happens on that thread (sender_setup). If the HUD is absent the thread
     // just keeps draining snapshots with sends gated off.
+    hud_log_init();
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 

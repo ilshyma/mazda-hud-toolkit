@@ -597,14 +597,14 @@ backup_to_usb() {
   mkdir -p "$BDIR/data_persist" "$BDIR/etc" "$BDIR/jci_sm" "$BDIR/jci_settings" 2>/dev/null
   mkdir -p "$BDIR2/data_persist" "$BDIR2/etc" "$BDIR2/jci_sm" "$BDIR2/jci_settings" 2>/dev/null
   panel "Backing up system files to USB..."
-  echo "--- backup_to_usb -> $BDIR + $BDIR2"
+  log "--- backup_to_usb -> $BDIR + $BDIR2"
   _bc=0
   _bcp() {  # src dst-subdir
-    [ -f "$1" ] || { echo "  skip (not found): $1"; return; }
+    [ -f "$1" ] || { log "  skip (not found): $1"; return; }
     d="$BDIR/${2:-.}"
     d2="$BDIR2/${2:-.}"
     mkdir -p "$d" "$d2" 2>/dev/null
-    cp -a "$1" "$d/" && cp -a "$1" "$d2/" && { _bc=$((_bc + 1)); echo "  backup $1 -> $d/ + $d2/"; }
+    cp -a "$1" "$d/" && cp -a "$1" "$d2/" && { _bc=$((_bc + 1)); log "  backup $1 -> $d/ + $d2/"; }
   }
   # files that install.sh will MODIFY
   _bcp /jci/sm/sm.conf                       jci_sm
@@ -618,12 +618,15 @@ backup_to_usb() {
     _bcp "/data_persist/oem-aa-mod/libpatch-$s.so" data_persist
   done
   _bcp /data_persist/oem-aa-mod/libpatch.conf data_persist
+  # HUD activity logs (persistent file logger, 5 MB rotation)
+  _bcp /data_persist/log/hud_shim.log       data_persist/log
+  _bcp /data_persist/log/hud_shim.log.old   data_persist/log
   # config decision files the shims read (read-only rootfs, for diagnostics)
   _bcp /jci/settings/configurations/blm_settings-system.xml   jci_settings
   _bcp /jci/settings/configurations/maz_cmu-root.xml          jci_settings
   _bcp /jci/version.ini                                       jci_settings
   panel "Backed up $_bc file(s) to USB."
-  echo "--- backup_to_usb: $_bc file(s) -> logs + backup/$_bstamp"
+  log "--- backup_to_usb: $_bc file(s) -> logs + backup/$_bstamp"
   unset _bc _bcp BDIR BDIR2 STICK_ROOT _bstamp
 }
 

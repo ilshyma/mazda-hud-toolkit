@@ -32,6 +32,7 @@
 #include "../oem/libdbus.h"
 #include "../../common/oem/vbs_navi_hud.h"   // kAapSpeedSentinel (shared with svcjcinavi)
 #include "common/thread_util.h"
+#include "common/hud_log.h"
 
 #include <condition_variable>
 #include <cstdlib>
@@ -141,6 +142,8 @@ void emit_guidance(uint32_t dir_icon, int32_t maneuver_dist,
              "street=\"%s\" speedLimit=0x%x",
              static_cast<unsigned>(dir_icon), maneuver_dist, dist_unit, s,
              static_cast<unsigned>(kAapSpeedSentinel));
+        HUD_LOG("AA-svc", "icon=%u dist=%d unit=%d street=\"%s\"",
+                static_cast<unsigned>(dir_icon), maneuver_dist, dist_unit, s);
     }
     dbus_message_unref(msg);
 }
@@ -298,6 +301,7 @@ void svcnavi_tx_start(void)
         return;
     }
 
+    hud_log_init();
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 
