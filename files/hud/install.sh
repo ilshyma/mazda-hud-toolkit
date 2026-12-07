@@ -174,10 +174,11 @@ for C in "$CONF" "$OTHER"; do
       /<service / && /name="aap_service"/ { print as; n++ }
       END { if (n != 4) exit 3 }
     ' /tmp/hudmod.strip > /tmp/hudmod.new || die "$C: expected 4 target services, sm config left untouched"
-    sed -i '/name="jciCARPLAY"/ s/reset_board="yes"/reset_board="no"/' /tmp/hudmod.new
   else
     cp /tmp/hudmod.strip /tmp/hudmod.new
   fi
+  sed -i '/name="jciCARPLAY"/ s/reset_board="yes"/reset_board="no"/' /tmp/hudmod.new
+  sed -i '/name="jciAAPA"/ s/reset_board="yes"/reset_board="no"/' /tmp/hudmod.new
   base=$(grep -vc 'libpatch-\|LD_LIBRARY_PATH" env_value="/jci/lib:/usr/lib"' "$C")
   new=$(grep -vc 'libpatch-\|LD_LIBRARY_PATH" env_value="/jci/lib:/usr/lib"' /tmp/hudmod.new)
   [ "$base" = "$new" ] || die "$C: sanity check failed ($base vs $new non-mod lines), left untouched"

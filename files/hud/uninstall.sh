@@ -25,6 +25,7 @@ for C in /jci/sm/sm.conf /jci/sm/sm_WCP.conf; do
   grep -v 'env_name="LD_PRELOAD"[^>]*libpatch-' "$C" \
     | grep -v 'env_name="LD_LIBRARY_PATH" env_value="/jci/lib:/usr/lib"' > /tmp/hudmod.u \
     && sed -i '/name="jciCARPLAY"/ s/reset_board="no"/reset_board="yes"/' /tmp/hudmod.u \
+    && sed -i '/name="jciAAPA"/ s/reset_board="no"/reset_board="yes"/' /tmp/hudmod.u \
     && cp /tmp/hudmod.u "$C" && log "$C: LD_PRELOAD lines removed"
   rm -f /tmp/hudmod.u
 done
