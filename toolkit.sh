@@ -50,6 +50,11 @@ fi
 #                                         (no `exec -a`, which BusyBox ash rejects)
 # ============================================================================
 set -u
+# Cross-platform ping timeout: macOS -W is milliseconds, Linux -W is seconds.
+case "$(uname -s)" in
+  Darwin) _PING_W="-W 2000" ;;
+  *)      _PING_W="-W 2"    ;;
+esac
 DIR="$(cd "$(dirname "$0")" && pwd)"
 FILES="$DIR/files"
 KEY="$DIR/id_rsa_cmu"
@@ -414,8 +419,9 @@ backup() {
 
   if ! $SSH 'tar -czf /tmp/backup.tar.gz \
     /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml \
-    /jci/carplay/blmjcicarplay.so /jci/version.ini \
-    /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim \
+    /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml \
+    /jci/version.ini /data_persist/oem-aa-mod /data_persist/hud_config \
+    /data_persist/hud-mod-backup \
     2>/dev/null; ls -la /tmp/backup.tar.gz' | sed 's/^/  /'; then
     err "tar failed on CMU"
     return 1
@@ -584,7 +590,7 @@ wait_for_ssh() {
   info "I'll detect the SSH connection automatically — checking every ${interval}s for up to $((max_wait/60)) min."
   echo
   while [ "$elapsed" -lt "$max_wait" ]; do
-    if ping -c 1 -t 2 192.168.53.1 >/dev/null 2>&1 && $SSH 'true' 2>/dev/null; then
+    if ping -c 1 $_PING_W 192.168.53.1 >/dev/null 2>&1 && $SSH 'true' 2>/dev/null; then
       printf "\r%-70s\n" " "
       ok "SSH is back (after ${elapsed}s)"
       return 0
@@ -1407,7 +1413,7 @@ bootstrap_ssh() {
 
   # 2) CMU reachable? If not, nudge the user to enable SSH via USB first.
   info "checking the CMU is reachable at 192.168.53.1..."
-  if ! ping -c 2 -t 2 192.168.53.1 >/dev/null 2>&1; then
+  if ! ping -c 2 $_PING_W 192.168.53.1 >/dev/null 2>&1; then
     err "CMU not reachable. Enable SSH first:"
     err "  1. Run menu option 1 to prepare a USB stick"
     err "  2. In the car, insert it → Media → USB → tap any mp3 → tap SSH in the XSS menu"
@@ -1467,7 +1473,7 @@ check() {
     err "  re-download the toolkit release -- id_rsa_cmu is required for CMU operations."
     return 1
   fi
-  if ping -c 2 -t 2 192.168.53.1 >/dev/null 2>&1 && \
+  if ping -c 2 $_PING_W 192.168.53.1 >/dev/null 2>&1 && \
      $SSH 'uname -a && uptime' 2>/dev/null; then
     ok "SSH ok"
   else

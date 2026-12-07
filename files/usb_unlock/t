@@ -4,6 +4,17 @@
 # via awk sprintf to avoid FAT32-prohibited characters (/ * ? \ " < > | :).
 # mkdir is atomic: only one of the two .up files runs tweaks.sh at a time.
 # trap EXIT removes the lock so re-inserting the USB works again.
-mkdir /tmp/hud-up-lock 2>/dev/null || exit 0
-trap 'rmdir /tmp/hud-up-lock 2>/dev/null' EXIT
+# If a previous run was killed (SIGKILL), the stale lock stays — check
+# the PID file and reclaim if the holder is gone.
+LOCK=/tmp/hud-up-lock
+if ! mkdir "$LOCK" 2>/dev/null; then
+  if [ -f "$LOCK/pid" ] && ! kill -0 "$(cat "$LOCK/pid")" 2>/dev/null; then
+    rm -rf "$LOCK"
+    mkdir "$LOCK" 2>/dev/null || exit 0
+  else
+    exit 0
+  fi
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
 sh "$(dirname "$0")/tweaks.sh"

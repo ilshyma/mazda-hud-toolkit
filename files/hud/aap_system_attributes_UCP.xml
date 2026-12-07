@@ -17,6 +17,7 @@ Refer the Configuration Parameters in the Appendix section of API documentation 
         <display>
             <width>800</width>
             <height>480</height>
+            <par>10670</par>
         </display>
         <input_devices>
             <touch_screen>
@@ -50,14 +51,12 @@ Refer the Configuration Parameters in the Appendix section of API documentation 
             <resolution>
                 <value>800x480</value>
                 <density>141</density>
-                <real_density>141</real_density>
-                <par>10670</par>
-                <fps>60</fps>
-                <decoder_additional_depth>3</decoder_additional_depth>
             </resolution>
             <codec_profile>
                 <value>H.264_BP_L3.1</value>
+                <decoder_additional_depth>3</decoder_additional_depth>
             </codec_profile>
+            <fps>60</fps>
         </video>
         <audio>
             <stream_media>

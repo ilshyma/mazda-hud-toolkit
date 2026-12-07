@@ -219,6 +219,9 @@ if [ -f "$SRC/hud_config" ]; then
   tr -d '\r' < "$SRC/hud_config" > /data_persist/hud_config
   chmod 0644 /data_persist/hud_config
   log "installed /data_persist/hud_config: $(cat /data_persist/hud_config | tr '\n' ' ')"
+else
+  rm -f /data_persist/hud_config
+  log "no hud_config on USB — removed stale /data_persist/hud_config (defaults apply)"
 fi
 
 # --- done --------------------------------------------------------------------

@@ -43,7 +43,7 @@ for x in aap_system_attributes.xml aap_system_attributes_UCP.xml; do
 done
 
 rm -rf "$MOD_DIR" && log "removed $MOD_DIR"
-rm -f /tmp/hud_oem_speed /tmp/hud_carplay_active
+rm -f /data_persist/hud_config /tmp/hud_oem_speed /tmp/hud_carplay_active
 sync
 mount -o remount,ro / 2>/dev/null
 

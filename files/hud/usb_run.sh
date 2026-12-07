@@ -650,7 +650,7 @@ install)
     # hardware); only worth a note if neither was installed
     warn=$(grep 'WARNING' "$LOG" | grep -v 'fine if the other XML installed' | head -1 | sed 's/.*WARNING: //' | cut -c1-90)
     grep -q 'installed /etc/aap_system_attributes' "$LOG" || \
-      warn="Android Auto XML not installed: AA HUD guidance may not work"
+      warn="${warn:+$warn | }Android Auto XML not installed: AA HUD guidance may not work"
     dialog "[1/4]  Backup done\n[2/4]  USB files OK\n[3/4]  Patch installed\n[4/4]  Rebooting..."
     result OK "HUD patch installed." "${warn:+Note: $warn}" "Screen will go dark for ~2 min — this is normal."
     finish 0

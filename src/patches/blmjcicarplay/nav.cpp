@@ -224,17 +224,17 @@ const char *read_str(const uint8_t *b, long n, int off, char *out, int outsz)
 uint32_t read_u32(const uint8_t *b, long n, int off)
 {
     if (off < 0 || (long)(off + 4) > n) return 0;
-    return *reinterpret_cast<const uint32_t *>(b + off);
+    uint32_t v; std::memcpy(&v, b + off, 4); return v;
 }
 int32_t read_s16(const uint8_t *b, long n, int off)
 {
     if (off < 0 || (long)(off + 2) > n) return 0;
-    return *reinterpret_cast<const int16_t *>(b + off);
+    int16_t v; std::memcpy(&v, b + off, 2); return v;
 }
 uint32_t read_u16(const uint8_t *b, long n, int off)
 {
     if (off < 0 || (long)(off + 2) > n) return 0;
-    return *reinterpret_cast<const uint16_t *>(b + off);
+    uint16_t v; std::memcpy(&v, b + off, 2); return v;
 }
 
 // [BUILD-19] Map the guidance maneuverList head (a FULL burst index) to a buffered entry. g_buf is

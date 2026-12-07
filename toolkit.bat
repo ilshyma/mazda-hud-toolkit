@@ -703,7 +703,7 @@ set "DST=%DIR%backups\!TS!"
 mkdir "!DST!" 2>nul
 echo %M_INFO%backing up to !DST!
 
-ssh %SSHOPTS% -p %PORT% %CMU% "tar -czf /tmp/backup.tar.gz /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /jci/carplay/blmjcicarplay.so /jci/version.ini /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim 2>/dev/null; ls -la /tmp/backup.tar.gz"
+ssh %SSHOPTS% -p %PORT% %CMU% "tar -czf /tmp/backup.tar.gz /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml /jci/version.ini /data_persist/oem-aa-mod /data_persist/hud_config /data_persist/hud-mod-backup 2>/dev/null; ls -la /tmp/backup.tar.gz"
 if errorlevel 1 (echo %M_ERR%tar failed on CMU & exit /b 1)
 
 scp %SSHOPTS% -P %PORT% %CMU%:/tmp/backup.tar.gz "!DST!\backup.tar.gz"
