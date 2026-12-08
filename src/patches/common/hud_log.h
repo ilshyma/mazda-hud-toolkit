@@ -1,11 +1,11 @@
-// Persistent HUD activity logger — gated by hud_log=true in libpatch.conf.
+// Per-process HUD activity logger — gated by hud_log=true in libpatch.conf.
 //
-// Writes every HUD D-Bus send + nav input to /data_persist/log/hud_shim.log
-// so we can diagnose "HUD not showing" issues from USB-collected logs.
+// Each shim process gets its own log file (hud_shim_<tag>.log) so there is no
+// cross-process file contention between jciCARPLAY and jciAAPA.
 // Rotates at ~5 MB (rename to .old).  Thread-safe (pthread mutex).
 //
 // Usage:
-//   hud_log_init(enabled);                // once, at shim startup
+//   hud_log_init("cp");                      // once, at shim startup
 //   HUD_LOG("CP", "icon=%u dist=%u ...", icon, dist, ...);
 
 #ifndef LIBPATCH_COMMON_HUD_LOG_H
@@ -20,8 +20,6 @@
 
 namespace hud_log_detail {
 
-static const char *const kLogPath    = "/data_persist/log/hud_shim.log";
-static const char *const kLogPathOld = "/data_persist/log/hud_shim.log.old";
 static const char *const kConfPath   = "/data_persist/oem-aa-mod/libpatch.conf";
 static const long        kMaxBytes   = 5L * 1024 * 1024;   // 5 MB
 static const int         kCheckEvery = 64;                  // check size every N writes
@@ -31,11 +29,18 @@ struct State {
     pthread_mutex_t   mtx;
     int               write_count;
     bool              inited;
+    char              log_path[64];
+    char              log_path_old[72];
 };
 
 inline State &state() {
-    static State s = { nullptr, PTHREAD_MUTEX_INITIALIZER, 0, false };
+    static State s = { nullptr, PTHREAD_MUTEX_INITIALIZER, 0, false, {}, {} };
     return s;
+}
+
+inline volatile bool &enabled_flag() {
+    static volatile bool e = false;
+    return e;
 }
 
 inline void ensure_dir() {
@@ -76,20 +81,26 @@ inline void rotate_if_needed(State &s) {
     long pos = std::ftell(s.fp);
     if (pos < kMaxBytes) return;
     std::fclose(s.fp);
-    rename(kLogPath, kLogPathOld);
-    s.fp = std::fopen(kLogPath, "a");
+    rename(s.log_path, s.log_path_old);
+    s.fp = std::fopen(s.log_path, "a");
 }
 
 } // namespace hud_log_detail
 
-inline void hud_log_init() {
+// tag: short process id ("cp" or "aa") — determines log filename.
+inline void hud_log_init(const char *tag) {
     hud_log_detail::State &s = hud_log_detail::state();
     pthread_mutex_lock(&s.mtx);
     if (!s.inited) {
         s.inited = true;
+        snprintf(s.log_path, sizeof(s.log_path),
+                      "/data_persist/log/hud_shim_%s.log", tag);
+        snprintf(s.log_path_old, sizeof(s.log_path_old),
+                      "/data_persist/log/hud_shim_%s.log.old", tag);
         if (hud_log_detail::read_hud_log_flag()) {
             hud_log_detail::ensure_dir();
-            s.fp = std::fopen(hud_log_detail::kLogPath, "a");
+            s.fp = std::fopen(s.log_path, "a");
+            hud_log_detail::enabled_flag() = true;
         }
     }
     pthread_mutex_unlock(&s.mtx);
@@ -97,6 +108,7 @@ inline void hud_log_init() {
 
 #define HUD_LOG(src, fmt, ...)                                                 \
     do {                                                                       \
+        if (!hud_log_detail::enabled_flag()) break;                            \
         hud_log_detail::State &_s = hud_log_detail::state();                   \
         pthread_mutex_lock(&_s.mtx);                                           \
         if (_s.fp) {                                                           \

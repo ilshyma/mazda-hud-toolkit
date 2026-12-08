@@ -36,23 +36,30 @@ if [ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]; then
             sh "$RUNNER" uninstall
         fi
     else
-        $DLG --3-button-dialog --title="$TITLE" \
-          --text="HUD patch v${CUR_VER:-$MOD_VER} is installed." \
-          --ok-label="Uninstall" --cancel-label="More..." --button3-label="Close"
-        RC=$?
-        if [ $RC -eq 0 ]; then
-            sh "$RUNNER" uninstall
-        elif [ $RC -eq 1 ]; then
+        while true; do
             $DLG --3-button-dialog --title="$TITLE" \
-              --text="HUD patch v${CUR_VER:-$MOD_VER}" \
-              --ok-label="Check Status" --cancel-label="Toggle Logs" --button3-label="Back"
-            RC2=$?
-            if [ $RC2 -eq 0 ]; then
-                sh "$RUNNER" status
-            elif [ $RC2 -eq 1 ]; then
-                sh "$RUNNER" log_toggle
+              --text="HUD patch v${CUR_VER:-$MOD_VER} is installed." \
+              --ok-label="Uninstall" --cancel-label="More..." --button3-label="Close"
+            RC=$?
+            if [ $RC -eq 0 ]; then
+                sh "$RUNNER" uninstall
+                break
+            elif [ $RC -eq 1 ]; then
+                $DLG --3-button-dialog --title="$TITLE" \
+                  --text="HUD patch v${CUR_VER:-$MOD_VER}" \
+                  --ok-label="Check Status" --cancel-label="Toggle Logs" --button3-label="Back"
+                RC2=$?
+                if [ $RC2 -eq 0 ]; then
+                    sh "$RUNNER" status
+                    break
+                elif [ $RC2 -eq 1 ]; then
+                    sh "$RUNNER" log_toggle
+                    break
+                fi
+            else
+                break
             fi
-        fi
+        done
     fi
 else
     $DLG --question --title="$TITLE" \

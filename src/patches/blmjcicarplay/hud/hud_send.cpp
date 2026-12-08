@@ -40,8 +40,7 @@
 #include "hud_send.h"
 #include "../oem/libjcivbsnaviclient.h"   // OEM transport (libjcidbus + VBS_NAVI_*)
 #include "common/hud_share.h"              // OEM speed + CarPlay-active hand-off with the svcjcinavi shim
-#include "common/string_safe.h"            // copy_utf8_truncated
-#include "common/hud_log.h"
+#include "common/hud_log.h"                // persistent HUD activity log (5 MB rotation)
 
 #include <cstring>
 #include <atomic>
@@ -738,7 +737,6 @@ void *splim_ticker_main(void *)
     while (!g_stop.load(std::memory_order_relaxed)) {
         usleep(500 * 1000);   // ~2Hz native cadence
         g_splim_tick.fetch_add(1, std::memory_order_relaxed);
-        { std::lock_guard<std::mutex> lk(g_cv_mu); }
         g_cv.notify_one();
     }
     return nullptr;
@@ -1008,10 +1006,7 @@ void *sender_main(void *)
         g_cv.wait(lk, [&]() {
             return g_stop.load(std::memory_order_relaxed) ||
                    g_seq.load(std::memory_order_acquire) != last_processed ||
-                   g_splim_tick.load(std::memory_order_relaxed) != last_tick ||
-                   g_clear_req.load(std::memory_order_relaxed) ||
-                   g_fullclear_req.load(std::memory_order_relaxed) ||
-                   g_yield_req.load(std::memory_order_relaxed);
+                   g_splim_tick.load(std::memory_order_relaxed) != last_tick;
         });
       } catch (...) {
         // [STABILITY] Swallow everything: a thrown exception escaping this thread
@@ -1036,7 +1031,6 @@ void *sender_main(void *)
 // Seqlock write helpers used by hud_on_* below.
 inline void seqlock_begin() { g_seq.fetch_add(1, std::memory_order_acq_rel); }
 inline void seqlock_end()   { g_seq.fetch_add(1, std::memory_order_acq_rel);
-                              { std::lock_guard<std::mutex> lk(g_cv_mu); }
                               g_cv.notify_one(); }
 
 } // namespace
@@ -1053,7 +1047,7 @@ void hud_send_start(void)
     // immediately. ALL D-Bus work (connect, HUD-presence probe, bus attach)
     // happens on that thread (sender_setup). If the HUD is absent the thread
     // just keeps draining snapshots with sends gated off.
-    hud_log_init();
+    hud_log_init("cp");
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 
@@ -1075,7 +1069,6 @@ void hud_send_stop(void)
     g_stop.store(true, std::memory_order_release);
     g_have_guidance.store(false, std::memory_order_relaxed);
     g_have_distance.store(false, std::memory_order_relaxed);
-    { std::lock_guard<std::mutex> lk(g_cv_mu); }
     g_cv.notify_all();
 
     pthread_join(g_sender_thread, nullptr);
@@ -1092,19 +1085,13 @@ void hud_send_stop(void)
 // there is never a second writer to the seqlock-protected snapshot.
 void hud_request_clear(void)
 {
-    {
-        std::lock_guard<std::mutex> lk(g_cv_mu);
-        g_clear_req.store(true, std::memory_order_relaxed);
-    }
+    g_clear_req.store(true, std::memory_order_relaxed);
     g_cv.notify_one();
 }
 
 void hud_request_fullclear(void)
 {
-    {
-        std::lock_guard<std::mutex> lk(g_cv_mu);
-        g_fullclear_req.store(true, std::memory_order_relaxed);
-    }
+    g_fullclear_req.store(true, std::memory_order_relaxed);
     g_cv.notify_one();
 }
 
@@ -1112,10 +1099,7 @@ void hud_request_fullclear(void)
 // and stop repainting until CarPlay sends a maneuver again. Same thread contract as above.
 void hud_request_yield(void)
 {
-    {
-        std::lock_guard<std::mutex> lk(g_cv_mu);
-        g_yield_req.store(true, std::memory_order_relaxed);
-    }
+    g_yield_req.store(true, std::memory_order_relaxed);
     g_cv.notify_one();
 }
 
@@ -1134,7 +1118,6 @@ void hud_on_status(uint32_t status)
         seqlock_end();
     } else {
         g_have_guidance.store(true, std::memory_order_relaxed);   // [KEEPALIVE] route active
-        { std::lock_guard<std::mutex> lk(g_cv_mu); }
         g_cv.notify_one();   // wake sender to re-evaluate promptly on route start
     }
 }
@@ -1146,9 +1129,23 @@ void hud_on_next_turn(const char *road_name,
                       int32_t     turn_number)
 {
     seqlock_begin();
-    libpatch::copy_utf8_truncated(g_snapshot.road_name,
-                                   sizeof(g_snapshot.road_name),
-                                   road_name);
+    if (road_name) {
+        // [VN-PATCH] Smart UTF-8 truncation: don't cut mid multi-byte sequence
+        // (VN diacritic chars are 2-3 bytes; a mid-sequence cut -> invalid UTF-8).
+        const size_t max = sizeof(g_snapshot.road_name) - 1;
+        size_t n = strnlen(road_name, max + 1);
+        if (n > max) {
+            n = max;
+            while (n > 0 &&
+                   (static_cast<unsigned char>(road_name[n]) & 0xC0) == 0x80) {
+                n--;
+            }
+        }
+        std::memcpy(g_snapshot.road_name, road_name, n);
+        g_snapshot.road_name[n] = '\0';
+    } else {
+        g_snapshot.road_name[0] = '\0';
+    }
     g_snapshot.turn_side   = turn_side;
     g_snapshot.turn_event  = turn_event;
     g_snapshot.turn_angle  = turn_angle;

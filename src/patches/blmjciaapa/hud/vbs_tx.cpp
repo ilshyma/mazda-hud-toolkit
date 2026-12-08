@@ -458,7 +458,6 @@ void *sender_main(void *)
 // Seqlock write helpers used by vbs_tx_* below.
 inline void seqlock_begin() { g_seq.fetch_add(1, std::memory_order_acq_rel); }
 inline void seqlock_end()   { g_seq.fetch_add(1, std::memory_order_acq_rel);
-                              { std::lock_guard<std::mutex> lk(g_cv_mu); }
                               g_cv.notify_one(); }
 
 // Diagnostic: nav events arriving while the sender pipeline is not
@@ -498,7 +497,7 @@ void vbs_tx_start(void)
     // HUD-presence probe, and the service-bus attach — happens on
     // that thread (sender_setup). If the HUD is absent the thread
     // just exits and nav events are ignored for this session.
-    hud_log_init();
+    hud_log_init("aa");
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 
@@ -522,7 +521,6 @@ void vbs_tx_stop(void)
     // sends the HUD clear frame and releases the D-Bus clients itself
     // on its way out (sender_teardown), so here we only signal + join.
     g_stop.store(true, std::memory_order_release);
-    { std::lock_guard<std::mutex> lk(g_cv_mu); }
     g_cv.notify_all();
 
     pthread_join(g_sender_thread, nullptr);
@@ -554,7 +552,6 @@ void vbs_tx_status(uint32_t status)
     } else {
         // Just wake the sender so it re-evaluates promptly on
         // route start.
-        { std::lock_guard<std::mutex> lk(g_cv_mu); }
         g_cv.notify_one();
     }
 }

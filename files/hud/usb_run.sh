@@ -619,9 +619,10 @@ backup_to_usb() {
     _bcp "/data_persist/oem-aa-mod/libpatch-$s.so" data_persist
   done
   _bcp /data_persist/oem-aa-mod/libpatch.conf data_persist
-  # HUD activity logs (persistent file logger, 5 MB rotation)
-  _bcp /data_persist/log/hud_shim.log       data_persist/log
-  _bcp /data_persist/log/hud_shim.log.old   data_persist/log
+  # HUD activity logs (per-process: hud_shim_aa.log, hud_shim_cp.log)
+  for _hlog in /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old; do
+    [ -f "$_hlog" ] && _bcp "$_hlog" data_persist/log
+  done
   # config decision files the shims read (read-only rootfs, for diagnostics)
   _bcp /jci/settings/configurations/blm_settings-system.xml   jci_settings
   _bcp /jci/settings/configurations/maz_cmu-root.xml          jci_settings
@@ -654,7 +655,7 @@ install)
     # hardware); only worth a note if neither was installed
     warn=$(grep 'WARNING' "$LOG" | grep -v 'fine if the other XML installed' | head -1 | sed 's/.*WARNING: //' | cut -c1-90)
     grep -q 'installed /etc/aap_system_attributes' "$LOG" || \
-      warn="${warn:+$warn | }Android Auto XML not installed: AA HUD guidance may not work"
+      warn="Android Auto XML not installed: AA HUD guidance may not work"
     dialog "[1/4]  Backup done\n[2/4]  USB files OK\n[3/4]  Patch installed\n[4/4]  Rebooting..."
     result OK "HUD patch installed." "${warn:+Note: $warn}" "Screen will go dark for ~2 min — this is normal."
     finish 0
@@ -734,8 +735,8 @@ log_toggle)
     STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
     HLOGDIR="$STICK_ROOT/hud_logs_$(date +%Y%m%d-%H%M%S 2>/dev/null || echo now)"
     mkdir -p "$HLOGDIR" 2>/dev/null
-    cp /data_persist/log/hud_shim.log "$HLOGDIR/" 2>/dev/null
-    cp /data_persist/log/hud_shim.log.old "$HLOGDIR/" 2>/dev/null
+    cp /data_persist/log/hud_shim_*.log "$HLOGDIR/" 2>/dev/null
+    cp /data_persist/log/hud_shim_*.log.old "$HLOGDIR/" 2>/dev/null
     sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = false/' "$CONF"
     result OK "HUD logging disabled." "Logs saved to USB:\n$(basename "$HLOGDIR")/" "Takes effect after reboot."
   else

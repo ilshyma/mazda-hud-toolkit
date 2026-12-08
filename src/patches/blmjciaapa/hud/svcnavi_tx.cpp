@@ -276,7 +276,6 @@ void *sender_main(void *)
 
 inline void seqlock_begin() { g_seq.fetch_add(1, std::memory_order_acq_rel); }
 inline void seqlock_end()   { g_seq.fetch_add(1, std::memory_order_acq_rel);
-                              { std::lock_guard<std::mutex> lk(g_cv_mu); }
                               g_cv.notify_one(); }
 
 std::atomic<uint32_t> g_dropped_inactive{0};
@@ -302,7 +301,7 @@ void svcnavi_tx_start(void)
         return;
     }
 
-    hud_log_init();
+    hud_log_init("aa");
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 
@@ -321,7 +320,6 @@ void svcnavi_tx_stop(void)
     }
 
     g_stop.store(true, std::memory_order_release);
-    { std::lock_guard<std::mutex> lk(g_cv_mu); }
     g_cv.notify_all();
 
     pthread_join(g_sender_thread, nullptr);
@@ -347,7 +345,6 @@ void svcnavi_tx_status(uint32_t status)
         std::memset(&g_snapshot, 0, sizeof(g_snapshot));
         seqlock_end();
     } else {
-        { std::lock_guard<std::mutex> lk(g_cv_mu); }
         g_cv.notify_one();
     }
 }
