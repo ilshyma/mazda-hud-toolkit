@@ -709,7 +709,7 @@ set "DST=%DIR%backups\!TS!"
 mkdir "!DST!" 2>nul
 echo %M_INFO%backing up to !DST!
 
-ssh %SSHOPTS% -p %PORT% %CMU% "tar -czf /tmp/backup.tar.gz /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /jci/carplay/blmjcicarplay.so /jci/version.ini /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim /data_persist/oem-aa-mod/libpatch.conf /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old 2>/dev/null; ls -la /tmp/backup.tar.gz"
+ssh %SSHOPTS% -p %PORT% %CMU% "tar -czf /tmp/backup.tar.gz /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml /jci/carplay/blmjcicarplay.so /jci/version.ini /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim /data_persist/hud_config /data_persist/oem-aa-mod /data_persist/hud-mod-backup /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old 2>/dev/null; ls -la /tmp/backup.tar.gz"
 if errorlevel 1 (echo %M_ERR%tar failed on CMU & exit /b 1)
 
 scp %SSHOPTS% -P %PORT% %CMU%:/tmp/backup.tar.gz "!DST!\backup.tar.gz"
@@ -1270,21 +1270,27 @@ if errorlevel 1 (
 )
 
 :: read current hud_log value
-for /f "tokens=*" %%V in ('ssh %SSHOPTS% -p %PORT% %CMU% "grep -i '\"'\"'^[[:space:]]*hud_log[[:space:]]*='\"'\"' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed '\"'\"'s/.*=[[:space:]]*//'\"'\"'"') do set "CUR=%%V"
+set "CUR="
+for /f "tokens=1" %%V in ('ssh %SSHOPTS% -p %PORT% %CMU% "grep -i '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//'"') do set "CUR=%%V"
 if not defined CUR set "CUR=false"
 
 echo %M_INFO%current hud_log = !CUR!
 
-:: check if ON
-echo !CUR! | findstr /I /R "^true$ ^yes$ ^on$ ^1$" >nul 2>&1
-if not errorlevel 1 (
-    echo %M_INFO%logging is ON -- collecting logs + disabling
+set "IS_ON=0"
+if /I "!CUR!"=="true" set "IS_ON=1"
+if /I "!CUR!"=="yes"  set "IS_ON=1"
+if /I "!CUR!"=="on"   set "IS_ON=1"
+if "!CUR!"=="1"       set "IS_ON=1"
+
+if "!IS_ON!"=="1" (
+    echo %M_INFO%logging is ON -- collecting all CMU logs + disabling
     call :log_collect_inner
     ssh %SSHOPTS% -p %PORT% %CMU% "sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = false/' /data_persist/oem-aa-mod/libpatch.conf"
     if errorlevel 1 (echo %M_ERR%failed to update libpatch.conf & exit /b 1)
     echo %M_OK%HUD logging disabled.  Takes effect after reboot.
 ) else (
-    echo %M_INFO%logging is OFF -- enabling
+    echo %M_INFO%logging is OFF -- collecting current CMU snapshot + enabling
+    call :log_collect_inner
     ssh %SSHOPTS% -p %PORT% %CMU% "if grep -qi '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null; then sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = true/' /data_persist/oem-aa-mod/libpatch.conf; else printf '\nhud_log = true\n' >> /data_persist/oem-aa-mod/libpatch.conf; fi"
     if errorlevel 1 (echo %M_ERR%failed to update libpatch.conf & exit /b 1)
     echo %M_OK%HUD logging enabled.
@@ -1304,7 +1310,7 @@ call :log_collect_inner
 exit /b 0
 
 :: ---------------------------------------------------------------------------
-:: Shared helper: scp HUD shim logs from CMU to local logs\ folder
+:: Shared helper: collect all CMU logs, configs & dmesg into local logs\ folder
 :: ---------------------------------------------------------------------------
 :log_collect_inner
 for /f %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%a"
@@ -1312,20 +1318,27 @@ if "!TS!"=="" (echo %M_ERR%could not get timestamp & exit /b 1)
 set "LOGDST=%DIR%logs\hud_logs_!TS!"
 mkdir "!LOGDST!" 2>nul
 
-:: list remote log files
-set "_GOT=0"
-for /f "tokens=*" %%F in ('ssh %SSHOPTS% -p %PORT% %CMU% "ls /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old 2>/dev/null"') do (
-    scp %SSHOPTS% -P %PORT% %CMU%:%%F "!LOGDST!\" >nul 2>&1
-    if not errorlevel 1 set /a "_GOT+=1"
-)
-:: also grab libpatch.conf for context
-scp %SSHOPTS% -P %PORT% %CMU%:/data_persist/oem-aa-mod/libpatch.conf "!LOGDST!\" >nul 2>&1
-if not errorlevel 1 set /a "_GOT+=1"
-
-if !_GOT! equ 0 (
-    echo %M_INFO%no HUD log files found on CMU.
+echo %M_INFO%collecting CMU logs, configs and dmesg...
+ssh %SSHOPTS% -p %PORT% %CMU% "dmesg > /tmp/hud_dmesg.txt 2>/dev/null; tar -czf /tmp/hud_logs_dump.tar.gz /data_persist/log /data_persist/nav_diag* /data_persist/hud_config /data_persist/oem-aa-mod/libpatch.conf /data_persist/oem-aa-mod/.version /tmp/carplay_bridge.log /tmp/hud_oem_speed /tmp/hud_carplay_active /tmp/aa_preopen.status /tmp/hud-usb-status.txt /tmp/nav_diag* /tmp/splim_launcher.log /tmp/hud_dmesg.txt /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml /jci/version.ini /jci/settings/configurations/blm_settings-system.xml /jci/settings/configurations/maz_cmu-root.xml 2>/dev/null; rm -f /tmp/hud_dmesg.txt; ls -la /tmp/hud_logs_dump.tar.gz"
+if errorlevel 1 (
+    echo %M_ERR%failed to package logs on CMU.
     rmdir "!LOGDST!" 2>nul
-) else (
-    echo %M_OK%!_GOT! file^(s^) saved to: !LOGDST!
+    exit /b 1
 )
+
+scp %SSHOPTS% -P %PORT% %CMU%:/tmp/hud_logs_dump.tar.gz "!LOGDST!\hud_logs_dump.tar.gz" >nul 2>&1
+set "_SCP_RC=!errorlevel!"
+ssh %SSHOPTS% -p %PORT% %CMU% "rm -f /tmp/hud_logs_dump.tar.gz" >nul 2>&1
+if not "!_SCP_RC!"=="0" (
+    echo %M_ERR%failed to download log archive from CMU.
+    rmdir "!LOGDST!" 2>nul
+    exit /b 1
+)
+
+where tar >nul 2>&1
+if not errorlevel 1 (
+    tar -xzf "!LOGDST!\hud_logs_dump.tar.gz" -C "!LOGDST!" >nul 2>&1
+    if not errorlevel 1 del /q "!LOGDST!\hud_logs_dump.tar.gz" 2>nul
+)
+echo %M_OK%CMU logs saved to: !LOGDST!
 exit /b 0
