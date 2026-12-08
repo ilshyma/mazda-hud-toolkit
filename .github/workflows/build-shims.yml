@@ -7,13 +7,16 @@ on:
         description: 'Shim targets (space-separated, e.g. "blmjciaapa blmjcicarplay")'
         required: false
         default: 'blmjciaapa blmjcicarplay'
-  push:
-    branches: ['release-*', 'feature/*']
-    paths: ['src/patches/**']
+      commit:
+        description: 'Commit built .so files back into the branch'
+        type: boolean
+        default: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,9 +33,7 @@ jobs:
         run: git clone --depth 1 https://github.com/lmagder/m3-toolchain.git m3-toolchain
 
       - name: Prepare build tree
-        run: |
-          # Makefile expects patches/<name>/ layout — symlink from src/patches
-          ln -s src/patches patches
+        run: ln -s src/patches patches
 
       - name: Build shims
         run: |
@@ -50,3 +51,29 @@ jobs:
           name: hud-shims-${{ github.sha }}
           path: build/release/libpatch-*.so
           retention-days: 30
+
+      - name: Commit .so files to branch
+        if: github.event.inputs.commit == 'true'
+        run: |
+          # Copy built shims into the repo tree
+          for so in build/release/libpatch-*.so; do
+            name=$(basename "$so")
+            cp "$so" "files/hud/$name"
+          done
+
+          # Update MD5SUMS for all shims present in files/hud/
+          cd files/hud
+          md5sum libpatch-*.so > MD5SUMS
+          cd ../..
+
+          # Check if anything actually changed
+          if git diff --quiet files/hud/; then
+            echo "No changes to .so files — skipping commit"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add files/hud/libpatch-*.so files/hud/MD5SUMS
+          git commit -m "build: update shims (m3-toolchain GCC 4.9.1) [skip ci]"
+          git push
