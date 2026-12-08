@@ -295,6 +295,7 @@ struct Settings {
     bool         block_headunit_media_play = false;
     bool         bt_pairing_bypass_all_devices = false;
     bool         bt_pairing_show_device_notification = false;
+    bool         hud_log           = false;
     bool         loaded            = false;
 };
 
@@ -357,6 +358,8 @@ inline void apply_kv(const char *key, const char *val, void *ud)
     } else if (strcasecmp(key, "bt_pairing_show_device_notification") == 0) {
         s.bt_pairing_show_device_notification =
             parse_bool(val, s.bt_pairing_show_device_notification);
+    } else if (strcasecmp(key, "hud_log") == 0) {
+        s.hud_log = parse_bool(val, s.hud_log);
     } else {
         // Common schema: a key this library doesn't act on is not an
         // error, just informational.
@@ -439,6 +442,7 @@ inline bool         unmute_starts_playback() { return settings().unmute_starts_p
 inline bool         block_headunit_media_play() { return settings().block_headunit_media_play; }
 inline bool         bt_pairing_bypass_all_devices() { return settings().bt_pairing_bypass_all_devices; }
 inline bool         bt_pairing_show_device_notification() { return settings().bt_pairing_show_device_notification; }
+inline bool         hud_log()        { return settings().hud_log; }
 
 } // namespace libpatch_config
 

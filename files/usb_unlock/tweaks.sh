@@ -38,12 +38,20 @@ if [ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]; then
     else
         $DLG --3-button-dialog --title="$TITLE" \
           --text="HUD patch v${CUR_VER:-$MOD_VER} is installed." \
-          --ok-label="Uninstall" --cancel-label="Check Status" --button3-label="Close"
+          --ok-label="Uninstall" --cancel-label="More..." --button3-label="Close"
         RC=$?
         if [ $RC -eq 0 ]; then
             sh "$RUNNER" uninstall
         elif [ $RC -eq 1 ]; then
-            sh "$RUNNER" status
+            $DLG --3-button-dialog --title="$TITLE" \
+              --text="HUD patch v${CUR_VER:-$MOD_VER}" \
+              --ok-label="Check Status" --cancel-label="Toggle Logs" --button3-label="Back"
+            RC2=$?
+            if [ $RC2 -eq 0 ]; then
+                sh "$RUNNER" status
+            elif [ $RC2 -eq 1 ]; then
+                sh "$RUNNER" log_toggle
+            fi
         fi
     fi
 else

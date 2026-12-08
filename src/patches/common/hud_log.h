@@ -1,13 +1,12 @@
-// Persistent HUD activity logger — always active, independent of LOG_LEVEL.
+// Persistent HUD activity logger — gated by hud_log=true in libpatch.conf.
 //
-// Writes every HUD D-Bus send to /data_persist/log/hud_shim.log so we can
-// diagnose "HUD not showing" issues from USB-collected logs.  Rotates at
-// ~5 MB (rename to .old).  Thread-safe (pthread mutex).
+// Writes every HUD D-Bus send + nav input to /data_persist/log/hud_shim.log
+// so we can diagnose "HUD not showing" issues from USB-collected logs.
+// Rotates at ~5 MB (rename to .old).  Thread-safe (pthread mutex).
 //
 // Usage:
-//   hud_log_init();                      // once, at shim startup
-//   HUD_LOG("CP", "icon=%u dist=%u unit=%u street=\"%s\" lht=%d",
-//           icon, dist, unit, street, lht);
+//   hud_log_init(enabled);                // once, at shim startup
+//   HUD_LOG("CP", "icon=%u dist=%u ...", icon, dist, ...);
 
 #ifndef LIBPATCH_COMMON_HUD_LOG_H
 #define LIBPATCH_COMMON_HUD_LOG_H
@@ -23,6 +22,7 @@ namespace hud_log_detail {
 
 static const char *const kLogPath    = "/data_persist/log/hud_shim.log";
 static const char *const kLogPathOld = "/data_persist/log/hud_shim.log.old";
+static const char *const kConfPath   = "/data_persist/oem-aa-mod/libpatch.conf";
 static const long        kMaxBytes   = 5L * 1024 * 1024;   // 5 MB
 static const int         kCheckEvery = 64;                  // check size every N writes
 
@@ -45,6 +45,30 @@ inline void ensure_dir() {
     }
 }
 
+inline bool read_hud_log_flag() {
+    std::FILE *f = std::fopen(kConfPath, "r");
+    if (!f) return false;
+    char line[256];
+    while (std::fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (*p == '#' || *p == '\0' || *p == '\n') continue;
+        if (strncasecmp(p, "hud_log", 7) != 0) continue;
+        p += 7;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (*p != '=') continue;
+        ++p;
+        while (*p == ' ' || *p == '\t') ++p;
+        std::fclose(f);
+        return (strncasecmp(p, "true", 4) == 0 ||
+                strncasecmp(p, "yes", 3)  == 0 ||
+                strncasecmp(p, "on", 2)   == 0 ||
+                *p == '1');
+    }
+    std::fclose(f);
+    return false;
+}
+
 inline void rotate_if_needed(State &s) {
     if (++s.write_count < kCheckEvery) return;
     s.write_count = 0;
@@ -62,9 +86,11 @@ inline void hud_log_init() {
     hud_log_detail::State &s = hud_log_detail::state();
     pthread_mutex_lock(&s.mtx);
     if (!s.inited) {
-        hud_log_detail::ensure_dir();
-        s.fp = std::fopen(hud_log_detail::kLogPath, "a");
         s.inited = true;
+        if (hud_log_detail::read_hud_log_flag()) {
+            hud_log_detail::ensure_dir();
+            s.fp = std::fopen(hud_log_detail::kLogPath, "a");
+        }
     }
     pthread_mutex_unlock(&s.mtx);
 }
