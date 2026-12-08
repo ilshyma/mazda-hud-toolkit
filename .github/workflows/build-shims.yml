@@ -1,0 +1,52 @@
+name: Build HUD shims
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Shim targets (space-separated, e.g. "blmjciaapa blmjcicarplay")'
+        required: false
+        default: 'blmjciaapa blmjcicarplay'
+  push:
+    branches: ['release-*', 'feature/*']
+    paths: ['src/patches/**']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache m3-toolchain
+        id: cache-tc
+        uses: actions/cache@v4
+        with:
+          path: m3-toolchain
+          key: m3-toolchain-61ec0343
+
+      - name: Clone m3-toolchain
+        if: steps.cache-tc.outputs.cache-hit != 'true'
+        run: git clone --depth 1 https://github.com/lmagder/m3-toolchain.git m3-toolchain
+
+      - name: Prepare build tree
+        run: |
+          # Makefile expects patches/<name>/ layout — symlink from src/patches
+          ln -s src/patches patches
+
+      - name: Build shims
+        run: |
+          TARGETS="${{ github.event.inputs.targets || 'blmjciaapa blmjcicarplay' }}"
+          make $TARGETS
+
+      - name: Show results
+        run: |
+          ls -lh build/release/libpatch-*.so
+          file build/release/libpatch-*.so
+
+      - name: Upload shims
+        uses: actions/upload-artifact@v4
+        with:
+          name: hud-shims-${{ github.sha }}
+          path: build/release/libpatch-*.so
+          retention-days: 30
