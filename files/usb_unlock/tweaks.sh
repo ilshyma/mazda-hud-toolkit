@@ -45,9 +45,17 @@ if [ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]; then
                 sh "$RUNNER" uninstall
                 break
             elif [ $RC -eq 1 ]; then
+                _LCUR=$(grep -i '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//')
+                if echo "$_LCUR" | grep -qiE '^(true|yes|on|1)$'; then
+                    _LBTN="Logs OFF + Dump"
+                    _LTXT="HUD patch v${CUR_VER:-$MOD_VER}\nLogging is ON."
+                else
+                    _LBTN="Logs ON"
+                    _LTXT="HUD patch v${CUR_VER:-$MOD_VER}\nLogging is OFF."
+                fi
                 $DLG --3-button-dialog --title="$TITLE" \
-                  --text="HUD patch v${CUR_VER:-$MOD_VER}" \
-                  --ok-label="Check Status" --cancel-label="Toggle Logs" --button3-label="Back"
+                  --text="$_LTXT" \
+                  --ok-label="Check Status" --cancel-label="$_LBTN" --button3-label="Back"
                 RC2=$?
                 if [ $RC2 -eq 0 ]; then
                     sh "$RUNNER" status

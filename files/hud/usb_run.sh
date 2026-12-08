@@ -632,6 +632,42 @@ backup_to_usb() {
   unset _bc _bcp BDIR BDIR2 STICK_ROOT _bstamp
 }
 
+collect_cmu_dump() {
+  HLOGDIR="$1"
+  mkdir -p "$HLOGDIR/data_persist_log" "$HLOGDIR/tmp" "$HLOGDIR/configs" "$HLOGDIR/jci_settings" 2>/dev/null
+
+  # 1. All persistent logs (/data_persist/log/*) and legacy diag files
+  cp -a /data_persist/log/* "$HLOGDIR/data_persist_log/" 2>/dev/null
+  cp -a /data_persist/nav_diag* "$HLOGDIR/" 2>/dev/null
+  cp -a /data_persist/hud_config "$HLOGDIR/configs/" 2>/dev/null
+  cp -a /data_persist/oem-aa-mod/libpatch.conf "$HLOGDIR/configs/" 2>/dev/null
+  cp -a /data_persist/oem-aa-mod/.version "$HLOGDIR/configs/oem-aa-mod.version" 2>/dev/null
+
+  # 2. Runtime tmpfs logs & hand-off state (/tmp)
+  for _tf in /tmp/carplay_bridge.log /tmp/hud_oem_speed /tmp/hud_carplay_active \
+             /tmp/aa_preopen.status /tmp/hud-usb-status.txt /tmp/nav_diag* \
+             /tmp/splim_launcher.log; do
+    [ -f "$_tf" ] && cp -a "$_tf" "$HLOGDIR/tmp/" 2>/dev/null
+  done
+
+  # 3. System / CMU configs
+  for _cf in /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml \
+             /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml; do
+    [ -f "$_cf" ] && cp -a "$_cf" "$HLOGDIR/configs/" 2>/dev/null
+  done
+  for _sf in /jci/version.ini \
+             /jci/settings/configurations/blm_settings-system.xml \
+             /jci/settings/configurations/maz_cmu-root.xml; do
+    [ -f "$_sf" ] && cp -a "$_sf" "$HLOGDIR/jci_settings/" 2>/dev/null
+  done
+
+  # 4. Full dmesg + tweak scan
+  dmesg > "$HLOGDIR/dmesg.txt" 2>/dev/null
+  tweak_scan >/dev/null 2>&1
+  [ -f "$RUN/tweak_scan.txt" ] && cp -a "$RUN/tweak_scan.txt" "$HLOGDIR/" 2>/dev/null
+  [ -d "$RUN/tweaks" ] && cp -a "$RUN/tweaks" "$HLOGDIR/" 2>/dev/null
+}
+
 case "$ACTION" in
 install)
   dialog "[1/4]  Backing up system files...\n[2/4]  Verify USB\n[3/4]  Install patch\n[4/4]  Reboot"
@@ -729,24 +765,27 @@ log_toggle)
     result E9 "HUD patch is not installed." "" "Install the patch first."
     finish 1
   fi
+  STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
+  HLOGDIR="$STICK_ROOT/hud_logs_$(date +%Y%m%d-%H%M%S 2>/dev/null || echo now)"
   cur=$(grep -i '^[[:space:]]*hud_log[[:space:]]*=' "$CONF" 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//')
   if echo "$cur" | grep -qiE '^(true|yes|on|1)$'; then
-    panel "Logging is ON -> collecting logs + disabling"
-    STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
-    HLOGDIR="$STICK_ROOT/hud_logs_$(date +%Y%m%d-%H%M%S 2>/dev/null || echo now)"
-    mkdir -p "$HLOGDIR" 2>/dev/null
-    cp /data_persist/log/hud_shim_*.log "$HLOGDIR/" 2>/dev/null
-    cp /data_persist/log/hud_shim_*.log.old "$HLOGDIR/" 2>/dev/null
+    panel "Logging is ON -> collecting all CMU logs & configs + disabling"
+    dialog "HUD logging: OFF\nCollecting all CMU logs and configs to USB..."
+    collect_cmu_dump "$HLOGDIR"
     sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = false/' "$CONF"
-    result OK "HUD logging disabled." "Logs saved to USB:\n$(basename "$HLOGDIR")/" "Takes effect after reboot."
+    result OK "HUD logging disabled. All CMU logs saved." "USB folder:\n$(basename "$HLOGDIR")/" "Takes effect after reboot."
+    cp -a "$RUN/system.txt" "$HLOGDIR/" 2>/dev/null
   else
-    panel "Logging is OFF -> enabling"
+    panel "Logging is OFF -> collecting current CMU files + enabling"
+    dialog "HUD logging: ON\nSaving current CMU logs and configs to USB..."
+    collect_cmu_dump "$HLOGDIR"
     if grep -qi '^[[:space:]]*hud_log[[:space:]]*=' "$CONF" 2>/dev/null; then
       sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = true/' "$CONF"
     else
       printf '\nhud_log = true\n' >> "$CONF"
     fi
-    result OK "HUD logging enabled." "Drive to reproduce the issue, then\ntap Toggle Logs again to collect." "Takes effect after reboot."
+    result OK "HUD logging enabled. CMU snapshot saved." "USB folder:\n$(basename "$HLOGDIR")/\nDrive, then tap Logs OFF + Dump." "Takes effect after reboot."
+    cp -a "$RUN/system.txt" "$HLOGDIR/" 2>/dev/null
   fi
   finish 2 ;;
 esac
