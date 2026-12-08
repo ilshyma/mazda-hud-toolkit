@@ -8,6 +8,11 @@ id_rsa_cmu
 backups/
 logs/
 
+# Build artifacts (local builds via Makefile)
+build/
+m3-toolchain/
+patches
+
 # macOS junk
 .DS_Store
 ._*
