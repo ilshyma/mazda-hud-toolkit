@@ -44,6 +44,7 @@
 #include "../oem/libjcivbsnaviclient.h"
 #include "common/string_safe.h"
 #include "common/thread_util.h"
+#include "common/hud_log.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -254,6 +255,11 @@ void send_one(const NaviSnapshot &cur,
         if (rc != 0) {
             LOGE("hud_send: SetHUD_Display_Msg2 failed rc=%d", rc);
         }
+        HUD_LOG("AA-vbs", "icon=%u dist=%u unit=%u street=\"%s\"",
+                static_cast<unsigned>(disp.nextManeuverInfo),
+                static_cast<unsigned>(disp.distanceValue),
+                static_cast<unsigned>(disp.distanceUnit),
+                road.c_str());
     }
     if (send_lanes) {
         // Same sync generation as the disp/msg2 just sent (send_msg2 is forced
@@ -492,6 +498,7 @@ void vbs_tx_start(void)
     // HUD-presence probe, and the service-bus attach — happens on
     // that thread (sender_setup). If the HUD is absent the thread
     // just exits and nav events are ignored for this session.
+    hud_log_init();
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 

@@ -12,6 +12,7 @@
 #include "common/config.h"      // libpatch_config::hud_transport()
 #include "common/hud_config.h"  // user-set traffic side (fallback)
 #include "common/cmu_config.h"  // CMU factory Destination (auto-detect)
+#include "common/hud_log.h"
 
 // HUD transport selection. Two transports send our guidance to the
 // HUD by different routes:
@@ -135,6 +136,8 @@ inline void hud_tx_next_turn(const char *road, uint32_t side, uint32_t event,
     // transports just relay the resolved icon + street name (see hud_nav.h).
     // turn_number is unused (the HUD frame has no maneuver-number field).
     uint32_t icon = compute_turn_icon(event, side, angle, g_hud_lht);
+    HUD_LOG("AA-in", "event=%u side=%u angle=%d road=\"%s\" -> icon=%u lht=%d",
+            event, side, angle, road ? road : "", icon, g_hud_lht ? 1 : 0);
 
     // Fold HUD-unrenderable precomposed Latin letters (Latin Extended
     // Additional, U+1E00..U+1EFF) down to their base forms so accented
@@ -157,6 +160,8 @@ inline void hud_tx_distance(int32_t disp_dist, uint32_t disp_unit)
     // The transports take Mazda-domain distance (value*10) + Mazda unit, so do
     // the AA-proto conversion here: display_distance is raw_unit*1000 (the HUD
     // wire wants raw_unit*10) and disp_unit is proto DISPLAY_DISTANCE_UNIT.
+    HUD_LOG("AA-in", "disp_dist=%d disp_unit=%u -> dist=%d unit=%u",
+            disp_dist, disp_unit, disp_dist / 100, map_distance_unit(disp_unit));
     g_tx->distance(disp_dist / 100, map_distance_unit(disp_unit));
 }
 

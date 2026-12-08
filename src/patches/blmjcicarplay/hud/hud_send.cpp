@@ -41,6 +41,7 @@
 #include "../oem/libjcivbsnaviclient.h"   // OEM transport (libjcidbus + VBS_NAVI_*)
 #include "common/hud_share.h"              // OEM speed + CarPlay-active hand-off with the svcjcinavi shim
 #include "common/string_safe.h"            // copy_utf8_truncated
+#include "common/hud_log.h"
 
 #include <cstring>
 #include <atomic>
@@ -610,6 +611,12 @@ bool send_one(const NaviSnapshot &cur,
              road.c_str(), static_cast<unsigned>(msg2.syncBit));
         int rc = VBS_NAVI_TMC_SetHUD_Display_Msg2(g_conn, &msg2, nullptr, nullptr, nullptr);
         if (rc != 0) { LOGE("hud_send: SetHUD_Display_Msg2 failed rc=%d", rc); return false; }
+        HUD_LOG("CP", "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
+                static_cast<unsigned>(disp.nextManeuverInfo),
+                static_cast<unsigned>(disp.distanceValue),
+                static_cast<unsigned>(disp.distanceUnit),
+                static_cast<unsigned>(disp.displaySpeedLimit),
+                road.c_str());
     }
     return true;
 }
@@ -1046,6 +1053,7 @@ void hud_send_start(void)
     // immediately. ALL D-Bus work (connect, HUD-presence probe, bus attach)
     // happens on that thread (sender_setup). If the HUD is absent the thread
     // just keeps draining snapshots with sends gated off.
+    hud_log_init();
     g_stop.store(false, std::memory_order_release);
     g_active.store(false, std::memory_order_release);
 
