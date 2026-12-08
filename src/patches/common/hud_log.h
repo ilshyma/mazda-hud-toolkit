@@ -31,10 +31,12 @@ struct State {
     bool              inited;
     char              log_path[64];
     char              log_path_old[72];
+    char              last_msg[256];
+    std::time_t       last_time;
 };
 
 inline State &state() {
-    static State s = { nullptr, PTHREAD_MUTEX_INITIALIZER, 0, false, {}, {} };
+    static State s = { nullptr, PTHREAD_MUTEX_INITIALIZER, 0, false, {}, {}, {}, 0 };
     return s;
 }
 
@@ -112,14 +114,21 @@ inline void hud_log_init(const char *tag) {
         hud_log_detail::State &_s = hud_log_detail::state();                   \
         pthread_mutex_lock(&_s.mtx);                                           \
         if (_s.fp) {                                                           \
-            char _ts[20];                                                      \
-            time_t _now = time(nullptr);                                       \
-            struct tm _tm;                                                     \
-            localtime_r(&_now, &_tm);                                          \
-            strftime(_ts, sizeof(_ts), "%Y-%m-%dT%H:%M:%S", &_tm);            \
-            std::fprintf(_s.fp, "%s " src " " fmt "\n", _ts, ##__VA_ARGS__);   \
-            std::fflush(_s.fp);                                                \
-            hud_log_detail::rotate_if_needed(_s);                              \
+            char _msg[256];                                                    \
+            std::snprintf(_msg, sizeof(_msg), src " " fmt, ##__VA_ARGS__);     \
+            std::time_t _now = std::time(nullptr);                             \
+            if (std::strcmp(_msg, _s.last_msg) != 0 ||                         \
+                (_now - _s.last_time) >= 2) {                                  \
+                char _ts[20];                                                  \
+                struct tm _tm;                                                 \
+                localtime_r(&_now, &_tm);                                      \
+                std::strftime(_ts, sizeof(_ts), "%Y-%m-%dT%H:%M:%S", &_tm);    \
+                std::fprintf(_s.fp, "%s %s\n", _ts, _msg);                     \
+                std::fflush(_s.fp);                                            \
+                hud_log_detail::rotate_if_needed(_s);                          \
+                _s.last_time = _now;                                           \
+                std::snprintf(_s.last_msg, sizeof(_s.last_msg), "%s", _msg);   \
+            }                                                                  \
         }                                                                      \
         pthread_mutex_unlock(&_s.mtx);                                         \
     } while (0)
