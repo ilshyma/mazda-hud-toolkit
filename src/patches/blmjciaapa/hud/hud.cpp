@@ -48,7 +48,7 @@ void read_hud_config()
     hud_config::load();
     cmu_config::load();
 
-    if (hud_config::instance().file_found) {
+    if (hud_config::has_traffic_side()) {
         g_hud_lht = hud_config::is_lht();
         LOGD("hud config: traffic_side=%s (from /data_persist/hud_config)",
              g_hud_lht ? "LHT" : "RHT");

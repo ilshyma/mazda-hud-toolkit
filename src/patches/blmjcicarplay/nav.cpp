@@ -158,18 +158,22 @@ bool        g_last_head_valid = false;
 Maneuver classify(uint32_t mtype, uint32_t junctionType,
                   int32_t junctionAngle, uint32_t driveSide)
 {
-    // [v2.7.1] Trust Apple's protocol-provided driveSide (0=RHT, 1=LHT).
-    // The old hud_config override killed the signal and always showed RHT
-    // when /data_persist/hud_config was missing (loaded=true, lht=false).
+    // If /data_persist/hud_config explicitly sets traffic_side (RHT/LHT), obey it
+    // strictly and ignore Apple's driveSide. Otherwise (Auto-detect), trust Apple's
+    // protocol-provided driveSide (0=RHT, 1=LHT).
+    hud_config::load();
+    const bool lht = hud_config::has_traffic_side()
+                         ? hud_config::is_lht()
+                         : (driveSide == 1);
     Maneuver m{EV_STRAIGHT, SIDE_NONE, 0, 0};
 
     // Roundabout: by maneuverType OR the junctionType flag. The HUD picks a directional
-    // glyph from the exit bearing (event 13 -> roundabout_icon(angle, side)).
+    // glyph from the exit bearing (event 13 -> roundabout_icon(angle, lht)).
     bool ra = (junctionType == 1) || mtype == 6 || mtype == 7 || mtype == 19 ||
               (mtype >= 28 && mtype <= 46);
     if (ra) {
         m.event = EV_ROUNDABOUT;
-        m.side  = (driveSide == 1) ? SIDE_LEFT : SIDE_RIGHT;   // LHT vs RHT glyph bank
+        m.side  = lht ? SIDE_LEFT : SIDE_RIGHT;   // LHT vs RHT glyph bank
         int32_t a = junctionAngle % 360;
         if (a < 0) a += 360;                                   // hud expects [0,360)
         if (mtype >= 28 && mtype <= 46) m.number = (int32_t)mtype - 27;  // exit N
@@ -197,8 +201,8 @@ Maneuver classify(uint32_t mtype, uint32_t junctionType,
     case 51: m.event = EV_FORK;   m.side = SIDE_NONE;  break;  // ChangeHighway
     case 52: m.event = EV_FORK;   m.side = SIDE_LEFT;  break;  // ChangeHighwayLeft
     case 53: m.event = EV_FORK;   m.side = SIDE_RIGHT; break;  // ChangeHighwayRight
-    case 4:  m.event = EV_UTURN;  m.side = (driveSide == 1) ? SIDE_RIGHT : SIDE_LEFT; break; // UTurn
-    case 26: m.event = EV_UTURN;  m.side = (driveSide == 1) ? SIDE_RIGHT : SIDE_LEFT; break; // UTurnWhenPossible
+    case 4:  m.event = EV_UTURN;  m.side = lht ? SIDE_RIGHT : SIDE_LEFT; break; // UTurn
+    case 26: m.event = EV_UTURN;  m.side = lht ? SIDE_RIGHT : SIDE_LEFT; break; // UTurnWhenPossible
     case 8:  m.event = EV_OFF_RAMP; m.side = SIDE_NONE;  break; // OffRamp
     case 22: m.event = EV_OFF_RAMP; m.side = SIDE_LEFT;  break; // HighwayOffRampLeft
     case 23: m.event = EV_OFF_RAMP; m.side = SIDE_RIGHT; break; // HighwayOffRampRight
@@ -383,8 +387,10 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
             int32_t dist = (int32_t)(*reinterpret_cast<const uint32_t *>(b + kGuidanceDistOff));
             if (dist > 0 && dist <= 100000) {
                 int32_t  disp; uint32_t unit;
-                // [v2.7.1] hud_config (explicit user) → cmu_config (factory XML) → default KM
-                bool mph = hud_config::instance().file_found
+                // Explicit hud_config (user) -> cmu_config (factory XML) -> default KM
+                hud_config::load();
+                cmu_config::load();
+                bool mph = hud_config::has_speed_unit()
                                ? hud_config::is_mph()
                                : cmu_config::is_mph();
                 if (mph) {
