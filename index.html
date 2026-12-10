@@ -192,8 +192,12 @@ h1 .accent { color: var(--amber); }
 .cta.cta-secondary:hover { background: var(--mint); color: #ffffff; }
 .cta.cta-sm { padding: 9px 16px; font-size: 13px; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+.cta-row .cta { padding: 14px 20px; white-space: nowrap; }
 .cta.cta-donate { background: var(--mint); border-color: var(--mint); color: #ffffff; }
 .cta.cta-donate:hover { background: transparent; color: var(--mint); }
+.cta.cta-tg { background: transparent; border-color: #229ed9; color: #229ed9; }
+.cta.cta-tg:hover { background: #229ed9; color: #ffffff; }
+.cta .tg-ico { width: 18px; height: 18px; flex: none; }
 .cta-note {
   display: block; margin-top: 12px;
   font-family: "Noto Sans Mono", "JetBrains Mono", ui-monospace, monospace;
@@ -415,13 +419,14 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 <div data-lang="en">
 
 <div class="hero"><div class="wrap">
-  <div class="eyebrow">CMU150 · FW 74.00.324</div>
+  <div class="eyebrow">CMU150 · FW 74.00.324 · 333</div>
   <h1>CarPlay + Android Auto <span class="accent">turn-by-turn</span> on the Mazda HUD.</h1>
   <p class="lede">One USB stick — insert it, tap Install on the screen, done. No laptop connection, no SSH, no Wi-Fi. A tested build with the km/h fix and a daemon that keeps the speed-limit slot alive.</p>
-  <p class="sublede"><strong>Fits:</strong> Mazda CX-5 (KF, 2017-2021), CX-8, CX-9 (2016-2023), Mazda 6 (GJ facelift 2015-2017, GL 2018-2024), Mazda 3 (BM/BN 2014-2018), CX-3 (DK 2015-2022), MX-5 ND (2015-2023) with CMU150 firmware 74.00.324.</p>
+  <p class="sublede"><strong>Fits:</strong> Mazda with CMU150 firmware 74.00.324 or 74.00.333: CX-3 (DK), CX-5 (KF), CX-9 (TC), Mazda 6 (GJ, GL), Mazda 3 (BM/BN), MX-5 (ND) and other models on these firmware versions.</p>
   <div class="cta-row">
     <a class="cta" href="download/">Download toolkit <span class="arrow">→</span></a>
     <a class="cta cta-donate" href="donate/">Send a donation <span class="arrow">→</span></a>
+    <a class="cta cta-tg" title="Telegram community" href="https://t.me/+ZCfFAysSSGRmNDAy" target="_blank" rel="noopener"><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1.1-1 .2-1.5L20.5 2.7c.9-.3 1.6.2 1.4 1.6z"/></svg>Community</a>
   </div>
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
@@ -431,11 +436,16 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <p class="sublede">Everything happens on the car screen. No Wi-Fi, no SSH, no laptop connected to the head unit.</p>
   <div class="steps">
     <div class="step"><div class="body">On your computer, run the toolkit and pick <strong>option 1</strong> — it creates a USB stick with the patch and an auto-trigger payload.</div></div>
-    <div class="step"><div class="body">Insert the stick in the car. Wait ~30 seconds — a <strong>dialog appears on the screen</strong> with Install / Uninstall / Check Status.</div></div>
+    <div class="step"><div class="body">Insert the stick in the car. Wait ~30 seconds — a <strong>pop-up appears on the screen</strong> asking to install the patch.</div></div>
     <div class="step"><div class="body">Tap <strong>Install</strong>. Progress steps show on screen, then the unit reboots. Screen goes dark for ~2 min — this is normal.</div></div>
   </div>
+  <!-- hidden: XSS fallback hint
   <div class="callout">
     <p><strong>No dialog after 30s?</strong> Go to Media → USB → tap any track. The XSS fallback menu appears with HUD+ / HUD- / HUD? buttons.</p>
+  </div>
+  -->
+  <div class="callout">
+    <p><strong>Spinner for too long after the reboot?</strong> Do a hard reboot: press and hold the <strong>volume knob</strong> + <strong>NAV</strong> + <strong>BACK</strong> for 10+ seconds.</p>
   </div>
   <div class="term">
     <div class="term-bar"><span></span><span></span><span></span><span class="label">toolkit.sh — option 1 is all you need</span></div>
@@ -467,37 +477,39 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">03</span>What it does</h2>
-  <p class="sublede">Adds CarPlay and Android Auto maneuver arrows, distance, and speed to your instrument-cluster HUD — exactly like the built-in native navigation. Built on top of the community <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> and <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a> projects, with two additions:</p>
+  <p class="sublede">Adds CarPlay and Android Auto maneuver arrows, distance, and speed to your instrument-cluster HUD — exactly like the built-in native navigation. Built on top of the community <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> and <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a> projects, with these additions:</p>
   <ul>
     <li><strong>Unified patch.</strong> A single install that enables both CarPlay and Android Auto turn-by-turn on the HUD. No need to choose one or the other.</li>
     <li><strong>Speed-limit mirror daemon.</strong> A shell script that passively watches the OEM <code>svcjcinavi.so</code> HUD stream and copies the current value into the shim's keep-alive frames. Without it the shim overwrites the speed slot with <code>0</code> every 500 ms and the value dies to <code>---</code>.</li>
+    <li><strong>Left- and right-hand traffic.</strong> Works in both: roundabout arrows turn the right way, and the traffic side and units (km/h or mph) are detected automatically from the car's settings.</li>
+    <li><strong>Optimized shim logic and bug fixes.</strong> For example: no more “0 m” on the first instruction, correct T-junction icons, and a retry loop when the HUD service starts late.</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
   <h2><span class="num">04</span>Requirements</h2>
   <ul>
-    <li>Mazda CMU150, firmware <code>74.00.324</code> (verify: <code>cat /jci/version.ini</code>)</li>
+    <li>Mazda CMU150, firmware <code>74.00.324</code> or <code>74.00.333</code> (verify: <code>cat /jci/version.ini</code>)</li>
     <li>USB flash drive (≥ 1 GB, FAT32-formatted)</li>
     <li>A computer to prepare the stick (macOS, Linux, or Windows 10+)</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
-  <h2><span class="num">05</span>What happens on screen</h2>
-  <p class="sublede">After you insert the USB stick, the car shows a dialog with three options. Each one shows step-by-step progress on the center display.</p>
+  <h2><span class="num">05</span>What you see on the screen</h2>
+  <p class="sublede">About 30 seconds after you insert the stick, a pop-up appears on the center display. What it offers depends on whether the patch is already installed.</p>
   <div class="opts">
     <div class="opt"><div class="num2">+</div><div>
-      <h3>Install</h3>
-      <p>Verifies USB files → installs the patch → reboots. A 3-step progress bar shows on screen, followed by a countdown before reboot. Screen goes dark for ~2 min while the unit restarts — this is normal.</p>
+      <h3>Patch not installed</h3>
+      <p>Pop-up “Install CarPlay + Android Auto HUD patch?” → <strong>Install</strong> / Cancel. Then step-by-step progress [1/3]…[3/3]: checks the USB files, installs the patch, counts down to a reboot. The screen goes dark for ~2 min — this is normal, don't turn off the ignition.</p>
     </div></div>
-    <div class="opt"><div class="num2">−</div><div>
-      <h3>Uninstall</h3>
-      <p>Removes the patch, restores stock configuration → reboots. 2-step progress on screen, then countdown. Everything goes back to factory state.</p>
+    <div class="opt"><div class="num2">✓</div><div>
+      <h3>Patch already installed</h3>
+      <p>Pop-up “HUD patch vX is installed” → <strong>Uninstall</strong> / <strong>Check Status</strong> / Close. If the stick carries a newer version, you get <strong>Update</strong> / Uninstall / Close instead.</p>
     </div></div>
-    <div class="opt"><div class="num2">?</div><div>
-      <h3>Check Status</h3>
-      <p>Waits for services to load (shows a countdown if the unit just booted), then checks that all 4 shims are active. Shows a summary: which parts are OK and which are missing.</p>
+    <div class="opt"><div class="num2">!</div><div>
+      <h3>Result</h3>
+      <p>Every action ends with a result pop-up: OK, or an error code with a short hint. Logs are saved to <code>hud-mod/logs/</code> on the stick. If something goes wrong, take a photo of the screen and send it to the author.</p>
     </div></div>
   </div>
 </div></section>
@@ -510,7 +522,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <ul>
     <li>The daemon does <strong>not</strong> trigger any NNG requests. It only listens to what the OEM navigation service already broadcasts on D-Bus.</li>
     <li>Lane guidance arrows (<code>SetRecommLaneReq</code>) are <strong>not</strong> implemented — Apple and Google do not transmit lane data over iAP2/AA, only in the video stream.</li>
-    <li><strong>Apple Maps</strong> and <strong>Google Maps</strong> work on both CarPlay and Android Auto. <strong>Waze does not work on CarPlay</strong> — it never publishes maneuver data on the iAP2 sidechannel. Waze on Android Auto may work depending on the AA mod version.</li>
+    <li><strong>Apple Maps</strong> and <strong>Google Maps</strong> work on both CarPlay and Android Auto. <strong>Waze doesn't work on CarPlay yet</strong> — support is in development. Waze on Android Auto may work depending on the AA mod version.</li>
   </ul>
 </div></section>
 
@@ -541,13 +553,14 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 <div data-lang="uk">
 
 <div class="hero"><div class="wrap">
-  <div class="eyebrow">CMU150 · Прошивка 74.00.324</div>
+  <div class="eyebrow">CMU150 · Прошивка 74.00.324 · 333</div>
   <h1>CarPlay + Android Auto <span class="accent">поворот-за-поворотом</span> на Mazda HUD.</h1>
   <p class="lede">Одна флешка — вставив, натиснув Install на екрані, готово. Без підключення ноутбука, без SSH, без Wi-Fi. Перевірена збірка з виправленням км/год та демоном, що тримає ліміт швидкості.</p>
-  <p class="sublede"><strong>Підходить для:</strong> Mazda CX-5 (KF, 2017-2021), CX-8, CX-9 (2016-2023), Mazda 6 (GJ facelift 2015-2017, GL 2018-2024), Mazda 3 (BM/BN 2014-2018), CX-3 (DK 2015-2022), MX-5 ND (2015-2023) з CMU150 прошивкою 74.00.324.</p>
+  <p class="sublede"><strong>Підходить для:</strong> Mazda з CMU150 на прошивці 74.00.324 або 74.00.333: CX-3 (DK), CX-5 (KF), CX-9 (TC), Mazda 6 (GJ, GL), Mazda 3 (BM/BN), MX-5 (ND) та інші моделі з цими прошивками.</p>
   <div class="cta-row">
     <a class="cta" href="download/">Завантажити toolkit <span class="arrow">→</span></a>
     <a class="cta cta-donate" href="donate/">Задонатити <span class="arrow">→</span></a>
+    <a class="cta cta-tg" title="Спільнота в Telegram" href="https://t.me/+ZCfFAysSSGRmNDAy" target="_blank" rel="noopener"><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1.1-1 .2-1.5L20.5 2.7c.9-.3 1.6.2 1.4 1.6z"/></svg>Спільнота</a>
   </div>
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
@@ -557,11 +570,16 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <p class="sublede">Все відбувається на екрані магнітоли. Без Wi-Fi, без SSH, без підключення ноутбука.</p>
   <div class="steps">
     <div class="step"><div class="body">На комп'ютері запустіть тулкіт і виберіть <strong>опцію 1</strong> — створюється USB-флешка з патчем і авто-тригером.</div></div>
-    <div class="step"><div class="body">Вставте флешку в магнітолу. Зачекайте ~30 секунд — на екрані <strong>з'явиться діалог</strong> з опціями Install / Uninstall / Check Status.</div></div>
+    <div class="step"><div class="body">Вставте флешку в магнітолу. Зачекайте ~30 секунд — на екрані <strong>з'явиться спливне вікно</strong> з пропозицією встановити патч.</div></div>
     <div class="step"><div class="body">Натисніть <strong>Install</strong>. На екрані показується прогрес, потім магнітола перезавантажується. Екран гасне на ~2 хв — це нормально.</div></div>
   </div>
+  <!-- hidden: XSS fallback hint
   <div class="callout">
     <p><strong>Діалог не з'явився через 30 с?</strong> Перейдіть у Media → USB → тапніть будь-який трек. З'явиться XSS-меню з кнопками HUD+ / HUD- / HUD?.</p>
+  </div>
+  -->
+  <div class="callout">
+    <p><strong>Після ребуту магнітола занадто довго показує спінер?</strong> Зробіть хард-ребут: натисніть і тримайте <strong>ручку гучності</strong> + <strong>NAV</strong> + <strong>BACK</strong> 10+ секунд.</p>
   </div>
   <div class="term">
     <div class="term-bar"><span></span><span></span><span></span><span class="label">toolkit.sh — достатньо опції 1</span></div>
@@ -593,37 +611,39 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">03</span>Що робить</h2>
-  <p class="sublede">Додає стрілки маневрів CarPlay та Android Auto, дистанцію та швидкість на HUD приладової панелі — як штатна навігація. Побудовано на базі <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> та <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, з двома доповненнями:</p>
+  <p class="sublede">Додає стрілки маневрів CarPlay та Android Auto, дистанцію та швидкість на HUD приладової панелі — як штатна навігація. Побудовано на базі <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> та <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, з доповненнями:</p>
   <ul>
     <li><strong>Уніфікований патч.</strong> Одне встановлення вмикає і CarPlay, і Android Auto turn-by-turn на HUD. Не потрібно обирати.</li>
     <li><strong>Демон-дзеркало ліміту швидкості.</strong> Shell-скрипт, що пасивно слухає штатний потік <code>svcjcinavi.so</code> і копіює поточне значення у keep-alive-кадри шима. Без нього шим кожні 500 мс перезаписує slot нулем і значення падає в <code>---</code>.</li>
+    <li><strong>Лівосторонній і правосторонній рух.</strong> Працює в обох: стрілки на кільцях повертають у правильний бік, а сторона руху й одиниці (км/год або mph) визначаються автоматично з налаштувань авто.</li>
+    <li><strong>Оптимізована логіка шимів і виправлені помилки.</strong> Наприклад: більше немає «0 м» на першій підказці, правильні іконки Т-перехресть, повторне підключення, якщо сервіс HUD стартує пізно.</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
   <h2><span class="num">04</span>Вимоги</h2>
   <ul>
-    <li>Mazda CMU150, прошивка <code>74.00.324</code> (перевірка: <code>cat /jci/version.ini</code>)</li>
+    <li>Mazda CMU150, прошивка <code>74.00.324</code> або <code>74.00.333</code> (перевірка: <code>cat /jci/version.ini</code>)</li>
     <li>USB-флешка (від 1 ГБ, формат FAT32)</li>
     <li>Комп'ютер для підготовки флешки (macOS, Linux або Windows 10+)</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
-  <h2><span class="num">05</span>Що відбувається на екрані</h2>
-  <p class="sublede">Після вставляння флешки магнітола показує діалог з трьома опціями. Кожна показує покроковий прогрес.</p>
+  <h2><span class="num">05</span>Що ви побачите на екрані</h2>
+  <p class="sublede">Приблизно через 30 секунд після того, як вставите флешку, на екрані магнітоли з'явиться спливне вікно. Що в ньому буде — залежить від того, чи патч уже встановлений.</p>
   <div class="opts">
     <div class="opt"><div class="num2">+</div><div>
-      <h3>Install</h3>
-      <p>Перевіряє файли на флешці → встановлює патч → перезавантажує. На екрані 3-крокова індикація прогресу, потім зворотний відлік до ребуту. Екран гасне на ~2 хв поки магнітола перезавантажується — це нормально.</p>
+      <h3>Патч ще не встановлений</h3>
+      <p>Вікно “Install CarPlay + Android Auto HUD patch?” → <strong>Install</strong> / Cancel. Далі покроковий прогрес [1/3]…[3/3]: перевірка файлів на флешці, встановлення патча, зворотний відлік до перезавантаження. Екран гасне на ~2 хв — це нормально, не вимикайте запалювання.</p>
     </div></div>
-    <div class="opt"><div class="num2">−</div><div>
-      <h3>Uninstall</h3>
-      <p>Видаляє патч, повертає стокову конфігурацію → перезавантажує. 2-кроковий прогрес, потім зворотний відлік. Все повертається до заводського стану.</p>
+    <div class="opt"><div class="num2">✓</div><div>
+      <h3>Патч уже встановлений</h3>
+      <p>Вікно “HUD patch vX is installed” → <strong>Uninstall</strong> / <strong>Check Status</strong> / Close. Якщо на флешці новіша версія, будуть кнопки <strong>Update</strong> / Uninstall / Close.</p>
     </div></div>
-    <div class="opt"><div class="num2">?</div><div>
-      <h3>Check Status</h3>
-      <p>Чекає завантаження сервісів (показує таймер якщо магнітола щойно завелася), потім перевіряє чи всі 4 шими активні. Показує підсумок: що працює, а що ні.</p>
+    <div class="opt"><div class="num2">!</div><div>
+      <h3>Результат</h3>
+      <p>Кожна дія закінчується вікном з результатом: OK або код помилки з короткою підказкою. Логи зберігаються в папку <code>hud-mod/logs/</code> на флешці. Якщо щось пішло не так — сфотографуйте екран і надішліть автору.</p>
     </div></div>
   </div>
 </div></section>
@@ -636,7 +656,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <ul>
     <li>Демон <strong>не</strong> посилає жодних NNG-запитів. Слухає лише те, що штатний навігаційний сервіс уже транслює по D-Bus.</li>
     <li>Стрілки рядності (<code>SetRecommLaneReq</code>) <strong>не</strong> реалізовані — Apple і Google не передають дані рядності через iAP2/AA.</li>
-    <li><strong>Apple Maps</strong> і <strong>Google Maps</strong> працюють і на CarPlay, і на Android Auto. <strong>Waze не працює на CarPlay</strong> — не передає дані про маневри через iAP2 sidechannel. Waze на Android Auto може працювати залежно від версії AA моду.</li>
+    <li><strong>Apple Maps</strong> і <strong>Google Maps</strong> працюють і на CarPlay, і на Android Auto. <strong>Waze поки не працює на CarPlay</strong> — підтримка в розробці. Waze на Android Auto може працювати залежно від версії AA моду.</li>
   </ul>
 </div></section>
 
@@ -667,13 +687,14 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 <div data-lang="es">
 
 <div class="hero"><div class="wrap">
-  <div class="eyebrow">CMU150 · Firmware 74.00.324</div>
+  <div class="eyebrow">CMU150 · Firmware 74.00.324 · 333</div>
   <h1>CarPlay + Android Auto <span class="accent">turno-a-turno</span> en el HUD de Mazda.</h1>
   <p class="lede">Un solo USB — insértalo, pulsa Install en la pantalla, listo. Sin conexión de portátil, sin SSH, sin Wi-Fi. Build probada con la corrección km/h y un daemon que mantiene el slot de velocidad vivo.</p>
-  <p class="sublede"><strong>Compatible con:</strong> Mazda CX-5 (KF, 2017-2021), CX-8, CX-9 (2016-2023), Mazda 6 (GJ facelift 2015-2017, GL 2018-2024), Mazda 3 (BM/BN 2014-2018), CX-3 (DK 2015-2022), MX-5 ND (2015-2023) con CMU150 firmware 74.00.324.</p>
+  <p class="sublede"><strong>Compatible con:</strong> Mazda con CMU150 y firmware 74.00.324 o 74.00.333: CX-3 (DK), CX-5 (KF), CX-9 (TC), Mazda 6 (GJ, GL), Mazda 3 (BM/BN), MX-5 (ND) y otros modelos con estas versiones de firmware.</p>
   <div class="cta-row">
     <a class="cta" href="download/">Descargar toolkit <span class="arrow">→</span></a>
     <a class="cta cta-donate" href="donate/">Hacer una donación <span class="arrow">→</span></a>
+    <a class="cta cta-tg" title="Comunidad en Telegram" href="https://t.me/+ZCfFAysSSGRmNDAy" target="_blank" rel="noopener"><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1.1-1 .2-1.5L20.5 2.7c.9-.3 1.6.2 1.4 1.6z"/></svg>Comunidad</a>
   </div>
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
@@ -683,11 +704,16 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <p class="sublede">Todo ocurre en la pantalla del coche. Sin Wi-Fi, sin SSH, sin portátil conectado al head unit.</p>
   <div class="steps">
     <div class="step"><div class="body">En tu ordenador, ejecuta el toolkit y elige la <strong>opción 1</strong> — crea un USB con el parche y el payload de auto-disparo.</div></div>
-    <div class="step"><div class="body">Inserta el USB en el coche. Espera ~30 segundos — aparece un <strong>diálogo en pantalla</strong> con Install / Uninstall / Check Status.</div></div>
+    <div class="step"><div class="body">Inserta el USB en el coche. Espera ~30 segundos — aparece una <strong>ventana emergente</strong> que ofrece instalar el parche.</div></div>
     <div class="step"><div class="body">Pulsa <strong>Install</strong>. Los pasos de progreso se muestran en pantalla, luego la unidad se reinicia. La pantalla se apaga ~2 min — es normal.</div></div>
   </div>
+  <!-- hidden: XSS fallback hint
   <div class="callout">
     <p><strong>¿No aparece el diálogo después de 30s?</strong> Ve a Media → USB → toca cualquier pista. Aparece el menú XSS con los botones HUD+ / HUD- / HUD?.</p>
+  </div>
+  -->
+  <div class="callout">
+    <p><strong>¿El spinner tarda demasiado tras el reinicio?</strong> Haz un reinicio forzado: mantén pulsados la <strong>rueda de volumen</strong> + <strong>NAV</strong> + <strong>BACK</strong> durante 10+ segundos.</p>
   </div>
   <div class="term">
     <div class="term-bar"><span></span><span></span><span></span><span class="label">toolkit.sh — solo necesitas la opción 1</span></div>
@@ -719,17 +745,19 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">03</span>Qué hace</h2>
-  <p class="sublede">Añade flechas de maniobra, distancia y velocidad de CarPlay y Android Auto al HUD del cuadro de instrumentos — igual que la navegación nativa. Basado en <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> y <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, con dos añadidos:</p>
+  <p class="sublede">Añade flechas de maniobra, distancia y velocidad de CarPlay y Android Auto al HUD del cuadro de instrumentos — igual que la navegación nativa. Basado en <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> y <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, con estos añadidos:</p>
   <ul>
     <li><strong>Parche unificado.</strong> Una sola instalación activa tanto CarPlay como Android Auto turn-by-turn en el HUD.</li>
     <li><strong>Daemon-espejo.</strong> Script shell que escucha pasivamente el flujo OEM de <code>svcjcinavi.so</code> y copia el valor actual en los frames keep-alive del shim. Sin él, el shim sobrescribe el slot con <code>0</code> cada 500 ms y el valor cae a <code>---</code>.</li>
+    <li><strong>Circulación por la derecha y por la izquierda.</strong> Funciona en ambas: las flechas de las rotondas giran en el sentido correcto, y el sentido de circulación y las unidades (km/h o mph) se detectan automáticamente de la configuración del coche.</li>
+    <li><strong>Lógica de los shims optimizada y errores corregidos.</strong> Por ejemplo: ya no aparece «0 m» en la primera indicación, iconos correctos en cruces en T y reintento de conexión si el servicio HUD arranca tarde.</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
   <h2><span class="num">04</span>Requisitos</h2>
   <ul>
-    <li>Mazda CMU150, firmware <code>74.00.324</code> (verificar: <code>cat /jci/version.ini</code>)</li>
+    <li>Mazda CMU150, firmware <code>74.00.324</code> o <code>74.00.333</code> (verificar: <code>cat /jci/version.ini</code>)</li>
     <li>USB flash (≥ 1 GB, formato FAT32)</li>
     <li>Ordenador para preparar el USB (macOS, Linux o Windows 10+)</li>
   </ul>
@@ -737,19 +765,19 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">05</span>Qué aparece en pantalla</h2>
-  <p class="sublede">Tras insertar el USB, el coche muestra un diálogo con tres opciones. Cada una muestra el progreso paso a paso.</p>
+  <p class="sublede">Unos 30 segundos después de insertar el USB aparece una ventana emergente en la pantalla central. Lo que ofrece depende de si el parche ya está instalado.</p>
   <div class="opts">
     <div class="opt"><div class="num2">+</div><div>
-      <h3>Install</h3>
-      <p>Verifica archivos USB → instala el parche → reinicia. Barra de progreso de 3 pasos en pantalla, seguida de cuenta atrás antes del reboot. La pantalla se apaga ~2 min — es normal.</p>
+      <h3>Parche no instalado</h3>
+      <p>Ventana “Install CarPlay + Android Auto HUD patch?” → <strong>Install</strong> / Cancel. Después, progreso paso a paso [1/3]…[3/3]: verifica los archivos del USB, instala el parche y hace una cuenta atrás hasta el reinicio. La pantalla se queda en negro ~2 min — es normal, no apagues el contacto.</p>
     </div></div>
-    <div class="opt"><div class="num2">−</div><div>
-      <h3>Uninstall</h3>
-      <p>Elimina el parche, restaura la configuración de fábrica → reinicia. Progreso de 2 pasos, luego cuenta atrás. Todo vuelve al estado original.</p>
+    <div class="opt"><div class="num2">✓</div><div>
+      <h3>Parche ya instalado</h3>
+      <p>Ventana “HUD patch vX is installed” → <strong>Uninstall</strong> / <strong>Check Status</strong> / Close. Si el USB lleva una versión más nueva, verás <strong>Update</strong> / Uninstall / Close.</p>
     </div></div>
-    <div class="opt"><div class="num2">?</div><div>
-      <h3>Check Status</h3>
-      <p>Espera a que los servicios carguen (muestra cuenta atrás si la unidad acaba de arrancar), luego verifica que los 4 shims están activos. Muestra un resumen.</p>
+    <div class="opt"><div class="num2">!</div><div>
+      <h3>Resultado</h3>
+      <p>Cada acción termina con una ventana de resultado: OK o un código de error con una pista breve. Los registros se guardan en <code>hud-mod/logs/</code> del USB. Si algo falla, haz una foto de la pantalla y envíala al autor.</p>
     </div></div>
   </div>
 </div></section>
@@ -762,7 +790,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <ul>
     <li>El daemon <strong>no</strong> dispara requests NNG. Solo escucha lo que el servicio OEM ya emite en D-Bus.</li>
     <li>Flechas de guía de carril (<code>SetRecommLaneReq</code>) <strong>no</strong> implementadas — Apple y Google no transmiten datos de carril por iAP2/AA.</li>
-    <li><strong>Apple Maps</strong> y <strong>Google Maps</strong> funcionan tanto en CarPlay como en Android Auto. <strong>Waze no funciona en CarPlay</strong> — no transmite datos de maniobra por el canal iAP2. Waze en Android Auto puede funcionar según la versión del mod AA.</li>
+    <li><strong>Apple Maps</strong> y <strong>Google Maps</strong> funcionan tanto en CarPlay como en Android Auto. <strong>Waze todavía no funciona en CarPlay</strong> — el soporte está en desarrollo. Waze en Android Auto puede funcionar según la versión del mod AA.</li>
   </ul>
 </div></section>
 
@@ -793,13 +821,14 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 <div data-lang="de">
 
 <div class="hero"><div class="wrap">
-  <div class="eyebrow">CMU150 · Firmware 74.00.324</div>
+  <div class="eyebrow">CMU150 · Firmware 74.00.324 · 333</div>
   <h1>CarPlay + Android Auto <span class="accent">Turn-by-Turn</span> auf dem Mazda HUD.</h1>
   <p class="lede">Ein USB-Stick — einstecken, Install auf dem Bildschirm antippen, fertig. Kein Laptop-Anschluss, kein SSH, kein WLAN. Getesteter Build mit km/h-Fix und einem Daemon, der den Speed-Slot am Leben hält.</p>
-  <p class="sublede"><strong>Passend für:</strong> Mazda CX-5 (KF, 2017-2021), CX-8, CX-9 (2016-2023), Mazda 6 (GJ Facelift 2015-2017, GL 2018-2024), Mazda 3 (BM/BN 2014-2018), CX-3 (DK 2015-2022), MX-5 ND (2015-2023) mit CMU150 Firmware 74.00.324.</p>
+  <p class="sublede"><strong>Passend für:</strong> Mazda mit CMU150 und Firmware 74.00.324 oder 74.00.333: CX-3 (DK), CX-5 (KF), CX-9 (TC), Mazda 6 (GJ, GL), Mazda 3 (BM/BN), MX-5 (ND) und andere Modelle mit diesen Firmware-Versionen.</p>
   <div class="cta-row">
     <a class="cta" href="download/">Toolkit herunterladen <span class="arrow">→</span></a>
     <a class="cta cta-donate" href="donate/">Spenden <span class="arrow">→</span></a>
+    <a class="cta cta-tg" title="Telegram-Community" href="https://t.me/+ZCfFAysSSGRmNDAy" target="_blank" rel="noopener"><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1.1-1 .2-1.5L20.5 2.7c.9-.3 1.6.2 1.4 1.6z"/></svg>Community</a>
   </div>
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
@@ -809,11 +838,16 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <p class="sublede">Alles passiert auf dem Bildschirm im Auto. Kein WLAN, kein SSH, kein Laptop am Head Unit.</p>
   <div class="steps">
     <div class="step"><div class="body">Am Computer das Toolkit starten und <strong>Option 1</strong> wählen — erstellt einen USB-Stick mit Patch und Auto-Trigger-Payload.</div></div>
-    <div class="step"><div class="body">Stick im Auto einstecken. ~30 Sekunden warten — ein <strong>Dialog erscheint auf dem Bildschirm</strong> mit Install / Uninstall / Check Status.</div></div>
+    <div class="step"><div class="body">Stick im Auto einstecken. ~30 Sekunden warten — ein <strong>Pop-up erscheint auf dem Bildschirm</strong> und bietet die Installation des Patches an.</div></div>
     <div class="step"><div class="body"><strong>Install</strong> antippen. Fortschrittsschritte werden angezeigt, dann startet die Einheit neu. Bildschirm bleibt ~2 Min. dunkel — das ist normal.</div></div>
   </div>
+  <!-- hidden: XSS fallback hint
   <div class="callout">
     <p><strong>Kein Dialog nach 30s?</strong> Gehe zu Media → USB → beliebigen Track antippen. Das XSS-Fallback-Menü erscheint mit den Buttons HUD+ / HUD- / HUD?.</p>
+  </div>
+  -->
+  <div class="callout">
+    <p><strong>Nach dem Neustart dreht sich der Spinner zu lange?</strong> Hard-Reboot: <strong>Lautstärkeregler</strong> + <strong>NAV</strong> + <strong>BACK</strong> gleichzeitig 10+ Sekunden gedrückt halten.</p>
   </div>
   <div class="term">
     <div class="term-bar"><span></span><span></span><span></span><span class="label">toolkit.sh — Option 1 reicht aus</span></div>
@@ -845,37 +879,39 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">03</span>Was es macht</h2>
-  <p class="sublede">Fügt CarPlay- und Android-Auto-Manöverpfeile, Entfernung und Geschwindigkeit zum HUD im Kombiinstrument hinzu — genau wie die eingebaute Werksnavigation. Basiert auf <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> und <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, mit zwei Ergänzungen:</p>
+  <p class="sublede">Fügt CarPlay- und Android-Auto-Manöverpfeile, Entfernung und Geschwindigkeit zum HUD im Kombiinstrument hinzu — genau wie die eingebaute Werksnavigation. Basiert auf <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> und <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, mit diesen Ergänzungen:</p>
   <ul>
     <li><strong>Einheitlicher Patch.</strong> Eine Installation aktiviert sowohl CarPlay als auch Android Auto Turn-by-Turn auf dem HUD.</li>
     <li><strong>Speed-Limit-Spiegel-Daemon.</strong> Shell-Skript, das passiv den OEM-Stream von <code>svcjcinavi.so</code> beobachtet und den aktuellen Wert in die Keep-alive-Frames des Shim kopiert. Ohne ihn überschreibt der Shim den Slot alle 500 ms mit <code>0</code> und der Wert fällt auf <code>---</code>.</li>
+    <li><strong>Rechts- und Linksverkehr.</strong> Funktioniert in beiden: Kreisverkehr-Pfeile drehen in die richtige Richtung, Verkehrsseite und Einheiten (km/h oder mph) werden automatisch aus den Fahrzeugeinstellungen erkannt.</li>
+    <li><strong>Optimierte Shim-Logik und Fehlerbehebungen.</strong> Zum Beispiel: kein „0 m“ mehr bei der ersten Ansage, korrekte Icons für T-Kreuzungen und erneuter Verbindungsversuch, wenn der HUD-Dienst spät startet.</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
   <h2><span class="num">04</span>Voraussetzungen</h2>
   <ul>
-    <li>Mazda CMU150, Firmware <code>74.00.324</code> (prüfen: <code>cat /jci/version.ini</code>)</li>
+    <li>Mazda CMU150, Firmware <code>74.00.324</code> oder <code>74.00.333</code> (prüfen: <code>cat /jci/version.ini</code>)</li>
     <li>USB-Stick (≥ 1 GB, FAT32-formatiert)</li>
     <li>Computer zur Vorbereitung des Sticks (macOS, Linux oder Windows 10+)</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
-  <h2><span class="num">05</span>Was auf dem Bildschirm passiert</h2>
-  <p class="sublede">Nach dem Einstecken des USB-Sticks zeigt das Auto einen Dialog mit drei Optionen. Jede zeigt den Fortschritt schrittweise an.</p>
+  <h2><span class="num">05</span>Was auf dem Bildschirm erscheint</h2>
+  <p class="sublede">Etwa 30 Sekunden nach dem Einstecken des Sticks erscheint ein Pop-up auf dem Zentraldisplay. Was es anbietet, hängt davon ab, ob der Patch schon installiert ist.</p>
   <div class="opts">
     <div class="opt"><div class="num2">+</div><div>
-      <h3>Install</h3>
-      <p>Überprüft USB-Dateien → installiert den Patch → startet neu. 3-Schritte-Fortschritt auf dem Bildschirm, dann Countdown vor dem Reboot. Bildschirm bleibt ~2 Min. dunkel — das ist normal.</p>
+      <h3>Patch nicht installiert</h3>
+      <p>Pop-up “Install CarPlay + Android Auto HUD patch?” → <strong>Install</strong> / Cancel. Danach Fortschritt Schritt für Schritt [1/3]…[3/3]: USB-Dateien prüfen, Patch installieren, Countdown bis zum Neustart. Der Bildschirm bleibt ~2 Min. dunkel — das ist normal, Zündung nicht ausschalten.</p>
     </div></div>
-    <div class="opt"><div class="num2">−</div><div>
-      <h3>Uninstall</h3>
-      <p>Entfernt den Patch, stellt Werkskonfiguration wieder her → startet neu. 2-Schritte-Fortschritt, dann Countdown. Alles kehrt zum Werkszustand zurück.</p>
+    <div class="opt"><div class="num2">✓</div><div>
+      <h3>Patch bereits installiert</h3>
+      <p>Pop-up “HUD patch vX is installed” → <strong>Uninstall</strong> / <strong>Check Status</strong> / Close. Ist auf dem Stick eine neuere Version, erscheinen stattdessen <strong>Update</strong> / Uninstall / Close.</p>
     </div></div>
-    <div class="opt"><div class="num2">?</div><div>
-      <h3>Check Status</h3>
-      <p>Wartet auf Dienste-Start (zeigt Countdown wenn die Einheit gerade gebootet hat), prüft dann, ob alle 4 Shims aktiv sind. Zeigt eine Zusammenfassung.</p>
+    <div class="opt"><div class="num2">!</div><div>
+      <h3>Ergebnis</h3>
+      <p>Jede Aktion endet mit einem Ergebnis-Pop-up: OK oder ein Fehlercode mit kurzem Hinweis. Logs landen in <code>hud-mod/logs/</code> auf dem Stick. Wenn etwas schiefgeht, fotografiere den Bildschirm und schick das Foto an den Autor.</p>
     </div></div>
   </div>
 </div></section>
@@ -888,7 +924,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <ul>
     <li>Der Daemon löst <strong>keine</strong> NNG-Requests aus. Nur passives Zuhören des OEM-D-Bus-Streams.</li>
     <li>Fahrspurführungs-Pfeile (<code>SetRecommLaneReq</code>) <strong>nicht</strong> implementiert — Apple und Google senden keine Spurdaten über iAP2/AA.</li>
-    <li><strong>Apple Maps</strong> und <strong>Google Maps</strong> funktionieren sowohl auf CarPlay als auch auf Android Auto. <strong>Waze funktioniert nicht auf CarPlay</strong> — es sendet keine Manöverdaten über den iAP2-Sidechannel. Waze auf Android Auto kann je nach AA-Mod-Version funktionieren.</li>
+    <li><strong>Apple Maps</strong> und <strong>Google Maps</strong> funktionieren sowohl auf CarPlay als auch auf Android Auto. <strong>Waze funktioniert auf CarPlay noch nicht</strong> — die Unterstützung ist in Entwicklung. Waze auf Android Auto kann je nach AA-Mod-Version funktionieren.</li>
   </ul>
 </div></section>
 
@@ -919,13 +955,14 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 <div data-lang="pt">
 
 <div class="hero"><div class="wrap">
-  <div class="eyebrow">CMU150 · Firmware 74.00.324</div>
+  <div class="eyebrow">CMU150 · Firmware 74.00.324 · 333</div>
   <h1>CarPlay + Android Auto <span class="accent">turn-by-turn</span> no HUD Mazda.</h1>
   <p class="lede">Um pendrive — insira, toque Install na tela, pronto. Sem conexão de notebook, sem SSH, sem Wi-Fi. Build testada com correção km/h e um daemon que mantém o slot de velocidade vivo.</p>
-  <p class="sublede"><strong>Compatível com:</strong> Mazda CX-5 (KF, 2017-2021), CX-8, CX-9 (2016-2023), Mazda 6 (GJ facelift 2015-2017, GL 2018-2024), Mazda 3 (BM/BN 2014-2018), CX-3 (DK 2015-2022), MX-5 ND (2015-2023) com CMU150 firmware 74.00.324.</p>
+  <p class="sublede"><strong>Compatível com:</strong> Mazda com CMU150 e firmware 74.00.324 ou 74.00.333: CX-3 (DK), CX-5 (KF), CX-9 (TC), Mazda 6 (GJ, GL), Mazda 3 (BM/BN), MX-5 (ND) e outros modelos com essas versões de firmware.</p>
   <div class="cta-row">
     <a class="cta" href="download/">Baixar toolkit <span class="arrow">→</span></a>
     <a class="cta cta-donate" href="donate/">Fazer uma doação <span class="arrow">→</span></a>
+    <a class="cta cta-tg" title="Comunidade no Telegram" href="https://t.me/+ZCfFAysSSGRmNDAy" target="_blank" rel="noopener"><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13 1.4 11.5c-1-.3-1.1-1 .2-1.5L20.5 2.7c.9-.3 1.6.2 1.4 1.6z"/></svg>Comunidade</a>
   </div>
   <div class="cta-note">macOS · Linux · Windows 10+</div>
 </div></div>
@@ -935,11 +972,16 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <p class="sublede">Tudo acontece na tela do carro. Sem Wi-Fi, sem SSH, sem notebook conectado ao head unit.</p>
   <div class="steps">
     <div class="step"><div class="body">No computador, execute o toolkit e escolha a <strong>opção 1</strong> — cria um pendrive com o patch e o payload de auto-disparo.</div></div>
-    <div class="step"><div class="body">Insira o pendrive no carro. Espere ~30 segundos — um <strong>diálogo aparece na tela</strong> com Install / Uninstall / Check Status.</div></div>
+    <div class="step"><div class="body">Insira o pendrive no carro. Espere ~30 segundos — uma <strong>janela pop-up aparece na tela</strong> oferecendo instalar o patch.</div></div>
     <div class="step"><div class="body">Toque em <strong>Install</strong>. Os passos de progresso aparecem na tela, depois a unidade reinicia. Tela fica escura por ~2 min — é normal.</div></div>
   </div>
+  <!-- hidden: XSS fallback hint
   <div class="callout">
     <p><strong>Nenhum diálogo após 30s?</strong> Vá para Media → USB → toque qualquer faixa. O menu XSS aparece com os botões HUD+ / HUD- / HUD?.</p>
+  </div>
+  -->
+  <div class="callout">
+    <p><strong>O spinner demora demais após o reinício?</strong> Faça um reinício forçado: mantenha pressionados o <strong>botão de volume</strong> + <strong>NAV</strong> + <strong>BACK</strong> por 10+ segundos.</p>
   </div>
   <div class="term">
     <div class="term-bar"><span></span><span></span><span></span><span class="label">toolkit.sh — só precisa da opção 1</span></div>
@@ -971,17 +1013,19 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">03</span>O que faz</h2>
-  <p class="sublede">Adiciona setas de manobra, distância e velocidade do CarPlay e Android Auto ao HUD do painel — igual à navegação nativa. Baseado em <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> e <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, com dois acréscimos:</p>
+  <p class="sublede">Adiciona setas de manobra, distância e velocidade do CarPlay e Android Auto ao HUD do painel — igual à navegação nativa. Baseado em <a href="https://github.com/KidMixer/mazda-carplay-hud" target="_blank" rel="noopener">KidMixer/mazda-carplay-hud</a> e <a href="https://github.com/VitaliyKurokhtin/oem-aa-mod" target="_blank" rel="noopener">oem-aa-mod</a>, com estes acréscimos:</p>
   <ul>
     <li><strong>Patch unificado.</strong> Uma instalação que ativa tanto CarPlay quanto Android Auto turn-by-turn no HUD.</li>
     <li><strong>Daemon-espelho.</strong> Script shell que escuta passivamente o fluxo OEM de <code>svcjcinavi.so</code> e copia o valor atual nos frames keep-alive do shim. Sem ele, o shim sobrescreve o slot com <code>0</code> a cada 500 ms e o valor cai para <code>---</code>.</li>
+    <li><strong>Circulação pela direita e pela esquerda.</strong> Funciona nas duas: as setas das rotatórias giram no sentido certo, e o lado de circulação e as unidades (km/h ou mph) são detectados automaticamente nas configurações do carro.</li>
+    <li><strong>Lógica dos shims otimizada e erros corrigidos.</strong> Por exemplo: não aparece mais «0 m» na primeira instrução, ícones corretos em cruzamentos em T e nova tentativa de conexão se o serviço do HUD iniciar tarde.</li>
   </ul>
 </div></section>
 
 <section><div class="wrap">
   <h2><span class="num">04</span>Requisitos</h2>
   <ul>
-    <li>Mazda CMU150, firmware <code>74.00.324</code> (verificar: <code>cat /jci/version.ini</code>)</li>
+    <li>Mazda CMU150, firmware <code>74.00.324</code> ou <code>74.00.333</code> (verificar: <code>cat /jci/version.ini</code>)</li>
     <li>Pendrive USB (≥ 1 GB, formato FAT32)</li>
     <li>Computador para preparar o pendrive (macOS, Linux ou Windows 10+)</li>
   </ul>
@@ -989,19 +1033,19 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
 
 <section><div class="wrap">
   <h2><span class="num">05</span>O que aparece na tela</h2>
-  <p class="sublede">Após inserir o pendrive, o carro mostra um diálogo com três opções. Cada uma mostra o progresso passo a passo.</p>
+  <p class="sublede">Cerca de 30 segundos depois de inserir o pendrive, aparece uma janela pop-up na tela central. O que ela oferece depende de o patch já estar instalado ou não.</p>
   <div class="opts">
     <div class="opt"><div class="num2">+</div><div>
-      <h3>Install</h3>
-      <p>Verifica arquivos USB → instala o patch → reinicia. Barra de progresso de 3 passos na tela, seguida de contagem regressiva. Tela fica escura por ~2 min — é normal.</p>
+      <h3>Patch não instalado</h3>
+      <p>Janela “Install CarPlay + Android Auto HUD patch?” → <strong>Install</strong> / Cancel. Depois, progresso passo a passo [1/3]…[3/3]: verifica os arquivos do pendrive, instala o patch e faz uma contagem regressiva até reiniciar. A tela fica escura por ~2 min — é normal, não desligue a ignição.</p>
     </div></div>
-    <div class="opt"><div class="num2">−</div><div>
-      <h3>Uninstall</h3>
-      <p>Remove o patch, restaura configuração de fábrica → reinicia. Progresso de 2 passos, depois contagem regressiva. Tudo volta ao estado original.</p>
+    <div class="opt"><div class="num2">✓</div><div>
+      <h3>Patch já instalado</h3>
+      <p>Janela “HUD patch vX is installed” → <strong>Uninstall</strong> / <strong>Check Status</strong> / Close. Se o pendrive tiver uma versão mais nova, aparecem <strong>Update</strong> / Uninstall / Close.</p>
     </div></div>
-    <div class="opt"><div class="num2">?</div><div>
-      <h3>Check Status</h3>
-      <p>Aguarda serviços carregarem (mostra contagem regressiva se a unidade acabou de ligar), depois verifica se os 4 shims estão ativos. Mostra um resumo.</p>
+    <div class="opt"><div class="num2">!</div><div>
+      <h3>Resultado</h3>
+      <p>Cada ação termina com uma janela de resultado: OK ou um código de erro com uma dica curta. Os logs ficam em <code>hud-mod/logs/</code> no pendrive. Se algo der errado, tire uma foto da tela e envie ao autor.</p>
     </div></div>
   </div>
 </div></section>
@@ -1014,7 +1058,7 @@ footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; g
   <ul>
     <li>O daemon <strong>não</strong> dispara requests NNG. Apenas escuta o que o serviço OEM já emite no D-Bus.</li>
     <li>Setas de guia de faixa (<code>SetRecommLaneReq</code>) <strong>não</strong> implementadas — Apple e Google não transmitem dados de faixa por iAP2/AA.</li>
-    <li><strong>Apple Maps</strong> e <strong>Google Maps</strong> funcionam tanto no CarPlay quanto no Android Auto. <strong>Waze não funciona no CarPlay</strong> — não transmite dados de manobra pelo canal iAP2. Waze no Android Auto pode funcionar dependendo da versão do mod AA.</li>
+    <li><strong>Apple Maps</strong> e <strong>Google Maps</strong> funcionam tanto no CarPlay quanto no Android Auto. <strong>Waze ainda não funciona no CarPlay</strong> — o suporte está em desenvolvimento. Waze no Android Auto pode funcionar dependendo da versão do mod AA.</li>
   </ul>
 </div></section>
 
