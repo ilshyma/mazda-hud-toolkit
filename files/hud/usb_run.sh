@@ -50,7 +50,7 @@ shim_state() {
 }
 
 case "$ACTION" in
-  install|uninstall|status) ;;
+  install|uninstall|status|log_toggle) ;;
   check)
     [ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ] || { echo "MISS the HUD patch is not installed"; exit 3; }
     rc=0
@@ -142,7 +142,7 @@ case "$ACTION" in
     [ -n "$ver" ] && echo "INFO version: $ver"
     echo "=== selftest: $ok passed, $fail failed ==="
     exit $rc ;;
-  *) echo "usage: $0 install|uninstall|status|check|selftest"; exit 2 ;;
+  *) echo "usage: $0 install|uninstall|status|check|selftest|log_toggle"; exit 2 ;;
 esac
 # --- one copy only ----------------------------------------------------------
 # The lock holds the owner's pid, so a run that died (the unit kept /tmp) does
@@ -189,6 +189,7 @@ case "$ACTION" in
   install)   dialog "Installing the HUD patch...\nDo not remove the USB drive." ;;
   uninstall) dialog "Removing the HUD patch...\nDo not remove the USB drive." ;;
   status)    dialog "Checking the HUD patch..." ;;
+  log_toggle) dialog "Toggling HUD logs..." ;;
 esac
 
 VER=$(grep '^JCI_SW_VER=' /jci/version.ini 2>/dev/null | cut -d'"' -f2 | sed 's/MAZ_CMU-150_//')
@@ -618,6 +619,10 @@ backup_to_usb() {
     _bcp "/data_persist/oem-aa-mod/libpatch-$s.so" data_persist
   done
   _bcp /data_persist/oem-aa-mod/libpatch.conf data_persist
+  # HUD activity logs (per-process: hud_shim_aa.log, hud_shim_cp.log)
+  for _hlog in /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old; do
+    [ -f "$_hlog" ] && _bcp "$_hlog" data_persist/log
+  done
   # config decision files the shims read (read-only rootfs, for diagnostics)
   _bcp /jci/settings/configurations/blm_settings-system.xml   jci_settings
   _bcp /jci/settings/configurations/maz_cmu-root.xml          jci_settings
@@ -625,6 +630,42 @@ backup_to_usb() {
   panel "Backed up $_bc file(s) to USB."
   log "--- backup_to_usb: $_bc file(s) -> logs + backup/$_bstamp"
   unset _bc _bcp BDIR BDIR2 STICK_ROOT _bstamp
+}
+
+collect_cmu_dump() {
+  HLOGDIR="$1"
+  mkdir -p "$HLOGDIR/data_persist_log" "$HLOGDIR/tmp" "$HLOGDIR/configs" "$HLOGDIR/jci_settings" 2>/dev/null
+
+  # 1. All persistent logs (/data_persist/log/*) and legacy diag files
+  cp -a /data_persist/log/* "$HLOGDIR/data_persist_log/" 2>/dev/null
+  cp -a /data_persist/nav_diag* "$HLOGDIR/" 2>/dev/null
+  cp -a /data_persist/hud_config "$HLOGDIR/configs/" 2>/dev/null
+  cp -a /data_persist/oem-aa-mod/libpatch.conf "$HLOGDIR/configs/" 2>/dev/null
+  cp -a /data_persist/oem-aa-mod/.version "$HLOGDIR/configs/oem-aa-mod.version" 2>/dev/null
+
+  # 2. Runtime tmpfs logs & hand-off state (/tmp)
+  for _tf in /tmp/carplay_bridge.log /tmp/hud_oem_speed /tmp/hud_carplay_active \
+             /tmp/aa_preopen.status /tmp/hud-usb-status.txt /tmp/nav_diag* \
+             /tmp/splim_launcher.log; do
+    [ -f "$_tf" ] && cp -a "$_tf" "$HLOGDIR/tmp/" 2>/dev/null
+  done
+
+  # 3. System / CMU configs
+  for _cf in /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml \
+             /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml; do
+    [ -f "$_cf" ] && cp -a "$_cf" "$HLOGDIR/configs/" 2>/dev/null
+  done
+  for _sf in /jci/version.ini \
+             /jci/settings/configurations/blm_settings-system.xml \
+             /jci/settings/configurations/maz_cmu-root.xml; do
+    [ -f "$_sf" ] && cp -a "$_sf" "$HLOGDIR/jci_settings/" 2>/dev/null
+  done
+
+  # 4. Full dmesg + tweak scan
+  dmesg > "$HLOGDIR/dmesg.txt" 2>/dev/null
+  tweak_scan >/dev/null 2>&1
+  [ -f "$RUN/tweak_scan.txt" ] && cp -a "$RUN/tweak_scan.txt" "$HLOGDIR/" 2>/dev/null
+  [ -d "$RUN/tweaks" ] && cp -a "$RUN/tweaks" "$HLOGDIR/" 2>/dev/null
 }
 
 case "$ACTION" in
@@ -715,6 +756,36 @@ status)
     result OK "HUD patch is working." "$lines\nnav speed: $speed${tweak_note}" ""
   else
     result S1 "HUD patch installed but $bad part(s) not active." "${lines}${tweak_note}" "Restart the car once. If it stays, send this photo."
+  fi
+  finish 2 ;;
+
+log_toggle)
+  CONF=/data_persist/oem-aa-mod/libpatch.conf
+  if [ ! -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]; then
+    result E9 "HUD patch is not installed." "" "Install the patch first."
+    finish 1
+  fi
+  STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
+  HLOGDIR="$STICK_ROOT/hud_logs_$(date +%Y%m%d-%H%M%S 2>/dev/null || echo now)"
+  cur=$(grep -i '^[[:space:]]*hud_log[[:space:]]*=' "$CONF" 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//')
+  if echo "$cur" | grep -qiE '^(true|yes|on|1)$'; then
+    panel "Logging is ON -> collecting all CMU logs & configs + disabling"
+    dialog "HUD logging: OFF\nCollecting all CMU logs and configs to USB..."
+    collect_cmu_dump "$HLOGDIR"
+    sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = false/' "$CONF"
+    result OK "HUD logging disabled. All CMU logs saved." "USB folder:\n$(basename "$HLOGDIR")/" "Takes effect after reboot."
+    cp -a "$RUN/system.txt" "$HLOGDIR/" 2>/dev/null
+  else
+    panel "Logging is OFF -> collecting current CMU files + enabling"
+    dialog "HUD logging: ON\nSaving current CMU logs and configs to USB..."
+    collect_cmu_dump "$HLOGDIR"
+    if grep -qi '^[[:space:]]*hud_log[[:space:]]*=' "$CONF" 2>/dev/null; then
+      sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = true/' "$CONF"
+    else
+      printf '\nhud_log = true\n' >> "$CONF"
+    fi
+    result OK "HUD logging enabled. CMU snapshot saved." "USB folder:\n$(basename "$HLOGDIR")/\nDrive, then tap Logs OFF + Dump." "Takes effect after reboot."
+    cp -a "$RUN/system.txt" "$HLOGDIR/" 2>/dev/null
   fi
   finish 2 ;;
 esac

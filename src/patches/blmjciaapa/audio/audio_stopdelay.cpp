@@ -81,7 +81,7 @@ typedef int (*timer_settime_fn)(timer_t, int,
 
 // The real librt timer_settime, resolved once in the interpose and shared with the helper so
 // the helper's re-arm chains straight through (never back into our shim).
-static timer_settime_fn g_real_timer_settime = nullptr;
+static std::atomic<timer_settime_fn> g_real_timer_settime{nullptr};
 
 // Hand-off from the interpose (OEM worker thread) to the single persistent helper thread.
 static pthread_mutex_t g_lock    = PTHREAD_MUTEX_INITIALIZER;
@@ -123,14 +123,15 @@ static void *drain_helper(void *)
         if (superseded)
             continue;
 
-        if (got == 0 && g_real_timer_settime) {
+        timer_settime_fn real_ts = g_real_timer_settime.load(std::memory_order_acquire);
+        if (got == 0 && real_ts) {
             // Drain done -> make the OEM stop timer fire now, so the OEM's own handler un-mixes
             // the amp. If a cancel already disarmed it, this just makes that handler a no-op
             // (see the file header). flags=0 => relative.
             struct itimerspec now;
             memset(&now, 0, sizeof(now));
             now.it_value.tv_nsec = kFireNs;
-            g_real_timer_settime(t, 0, &now, nullptr);
+            real_ts(t, 0, &now, nullptr);
 
             LOGD("drain-done event -> released amp hold (re-armed OEM stop timer to %ldms; "
                  "event-driven, no dead-air)", kFireNs / 1000000L);
@@ -151,7 +152,7 @@ int timer_settime(timer_t timerid, int flags,
         real = reinterpret_cast<timer_settime_fn>(resolve_real_symbol(
             "timer_settime", "librt.so.1", "/lib/librt.so.1",
             reinterpret_cast<void *>(&timer_settime), &handle));
-        g_real_timer_settime = real;
+        g_real_timer_settime.store(real, std::memory_order_release);
     }
     if (!real)
         return -1;   // unresolved (shouldn't happen) — behave like a failed arm

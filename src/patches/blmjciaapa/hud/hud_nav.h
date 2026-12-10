@@ -117,14 +117,15 @@ constexpr uint8_t kTurnIcons[20][3] = {
 // field which is the direction of the turn, not the country's
 // driving convention.
 //
-// [v2.7.1] Added the 180° reflect that CarPlay's roundabout_icon
-// already had. The Mazda HUD roundabout bank's sector 0 (icon
-// 37/49) points DOWN (6 o'clock = entry leg) and the index runs
-// counter-clockwise, whereas AA turn_angle is 0=straight-ahead,
-// +=right/CW. So we feed d = 180 - degrees.
+// [v2.7.1] 180° reflect: Mazda HUD sector 0 = entry (6 o'clock),
+// AA turn_angle is 0=straight-ahead, +=right/CW → d = 180 - degrees.
+// [v2.7.3] The CCW bank (RHT) index runs CCW but the CW bank (LHT)
+// runs CW, so the exit bearing is negated for LHT — without this,
+// UK roundabout exits are mirrored (left↔right).
 inline uint8_t roundabout_icon(int32_t degrees, bool lht)
 {
     degrees = degrees % 360;
+    if (lht) degrees = -degrees;
     int32_t d = (180 - degrees) % 360;
     if (d < 0) d += 360;
 

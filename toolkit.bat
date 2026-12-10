@@ -181,6 +181,10 @@ echo   F  Force-start v16 speed daemon
 echo   T  Live-tail v16 daemon log
 echo   C  CarPlay HUD arrow debug log
 echo.
+echo   HUD logging
+echo   G  Toggle HUD logs  ^(enable/disable on CMU via SSH^)
+echo   H  Collect HUD logs ^(download from CMU without toggling^)
+echo.
 echo   0  Back
 echo.
 set "C="
@@ -195,6 +199,8 @@ if /I "!C!"=="K" (call :rollback            & goto advanced)
 if /I "!C!"=="F" (call :force_start_daemon  & goto advanced)
 if /I "!C!"=="T" (call :tail_log            & goto advanced)
 if /I "!C!"=="C" (call :carplay_log         & goto advanced)
+if /I "!C!"=="G" (call :log_toggle         & goto advanced)
+if /I "!C!"=="H" (call :log_collect        & goto advanced)
 if /I "!C!"=="0" exit /b 0
 if "!C!"=="" goto advanced
 echo invalid.
@@ -703,7 +709,7 @@ set "DST=%DIR%backups\!TS!"
 mkdir "!DST!" 2>nul
 echo %M_INFO%backing up to !DST!
 
-ssh %SSHOPTS% -p %PORT% %CMU% "tar -czf /tmp/backup.tar.gz /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /jci/carplay/blmjcicarplay.so /jci/version.ini /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim 2>/dev/null; ls -la /tmp/backup.tar.gz"
+ssh %SSHOPTS% -p %PORT% %CMU% "tar -czf /tmp/backup.tar.gz /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml /jci/carplay/blmjcicarplay.so /jci/version.ini /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim /data_persist/hud_config /data_persist/oem-aa-mod /data_persist/hud-mod-backup /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old 2>/dev/null; ls -la /tmp/backup.tar.gz"
 if errorlevel 1 (echo %M_ERR%tar failed on CMU & exit /b 1)
 
 scp %SSHOPTS% -P %PORT% %CMU%:/tmp/backup.tar.gz "!DST!\backup.tar.gz"
@@ -1244,4 +1250,95 @@ if errorlevel 1 exit /b 1
 echo.
 echo === CarPlay HUD arrow debug log ^(/tmp/carplay_bridge.log^) ===
 ssh %SSHOPTS% -p %PORT% %CMU% "if [ ! -s /tmp/carplay_bridge.log ]; then echo '  (empty or missing -- either no CarPlay nav session has run yet this boot, or this .so build does not emit debug output)'; exit 0; fi; echo \"  size: $(wc -c < /tmp/carplay_bridge.log) bytes\"; echo; echo '  distinct maneuver/street lines seen:'; grep -iE 'maneuver|street|distance|nextManeuver' /tmp/carplay_bridge.log 2>/dev/null | sort -u | sed 's/^/    /' | head -30; echo; echo '  any send/clear failures (rc!=0):'; grep -iE 'failed rc=|exception swallowed|conn_create failed|conn_connect failed' /tmp/carplay_bridge.log 2>/dev/null | sed 's/^/    /' | head -20; echo; echo '  last 30 lines:'; tail -30 /tmp/carplay_bridge.log | sed 's/^/    /'"
+exit /b 0
+
+:: ===========================================================================
+:: G) Toggle HUD logs (enable/disable via SSH)
+::    ON  -> collect logs to local logs\ folder, then disable
+::    OFF -> enable; user must reboot CMU for effect
+:: ===========================================================================
+:log_toggle
+call :check_conn
+if errorlevel 1 exit /b 1
+echo.
+
+:: check patch is installed
+ssh %SSHOPTS% -p %PORT% %CMU% "[ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]"
+if errorlevel 1 (
+    echo %M_ERR%HUD patch is not installed on CMU.  Install first.
+    exit /b 1
+)
+
+:: read current hud_log value
+set "CUR="
+for /f "tokens=1" %%V in ('ssh %SSHOPTS% -p %PORT% %CMU% "grep -i '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//'"') do set "CUR=%%V"
+if not defined CUR set "CUR=false"
+
+echo %M_INFO%current hud_log = !CUR!
+
+set "IS_ON=0"
+if /I "!CUR!"=="true" set "IS_ON=1"
+if /I "!CUR!"=="yes"  set "IS_ON=1"
+if /I "!CUR!"=="on"   set "IS_ON=1"
+if "!CUR!"=="1"       set "IS_ON=1"
+
+if "!IS_ON!"=="1" (
+    echo %M_INFO%logging is ON -- collecting all CMU logs + disabling
+    call :log_collect_inner
+    ssh %SSHOPTS% -p %PORT% %CMU% "sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = false/' /data_persist/oem-aa-mod/libpatch.conf"
+    if errorlevel 1 (echo %M_ERR%failed to update libpatch.conf & exit /b 1)
+    echo %M_OK%HUD logging disabled.  Takes effect after reboot.
+) else (
+    echo %M_INFO%logging is OFF -- collecting current CMU snapshot + enabling
+    call :log_collect_inner
+    ssh %SSHOPTS% -p %PORT% %CMU% "if grep -qi '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null; then sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = true/' /data_persist/oem-aa-mod/libpatch.conf; else printf '\nhud_log = true\n' >> /data_persist/oem-aa-mod/libpatch.conf; fi"
+    if errorlevel 1 (echo %M_ERR%failed to update libpatch.conf & exit /b 1)
+    echo %M_OK%HUD logging enabled.
+    echo %M_INFO%drive to reproduce the issue, then toggle logs again to collect.
+    echo %M_INFO%takes effect after reboot.
+)
+exit /b 0
+
+:: ===========================================================================
+:: H) Collect HUD logs (download from CMU without toggling)
+:: ===========================================================================
+:log_collect
+call :check_conn
+if errorlevel 1 exit /b 1
+echo.
+call :log_collect_inner
+exit /b 0
+
+:: ---------------------------------------------------------------------------
+:: Shared helper: collect all CMU logs, configs & dmesg into local logs\ folder
+:: ---------------------------------------------------------------------------
+:log_collect_inner
+for /f %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%a"
+if "!TS!"=="" (echo %M_ERR%could not get timestamp & exit /b 1)
+set "LOGDST=%DIR%logs\hud_logs_!TS!"
+mkdir "!LOGDST!" 2>nul
+
+echo %M_INFO%collecting CMU logs, configs and dmesg...
+ssh %SSHOPTS% -p %PORT% %CMU% "dmesg > /tmp/hud_dmesg.txt 2>/dev/null; tar -czf /tmp/hud_logs_dump.tar.gz /data_persist/log /data_persist/nav_diag* /data_persist/hud_config /data_persist/oem-aa-mod/libpatch.conf /data_persist/oem-aa-mod/.version /tmp/carplay_bridge.log /tmp/hud_oem_speed /tmp/hud_carplay_active /tmp/aa_preopen.status /tmp/hud-usb-status.txt /tmp/nav_diag* /tmp/splim_launcher.log /tmp/hud_dmesg.txt /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml /jci/version.ini /jci/settings/configurations/blm_settings-system.xml /jci/settings/configurations/maz_cmu-root.xml 2>/dev/null; rm -f /tmp/hud_dmesg.txt; ls -la /tmp/hud_logs_dump.tar.gz"
+if errorlevel 1 (
+    echo %M_ERR%failed to package logs on CMU.
+    rmdir "!LOGDST!" 2>nul
+    exit /b 1
+)
+
+scp %SSHOPTS% -P %PORT% %CMU%:/tmp/hud_logs_dump.tar.gz "!LOGDST!\hud_logs_dump.tar.gz" >nul 2>&1
+set "_SCP_RC=!errorlevel!"
+ssh %SSHOPTS% -p %PORT% %CMU% "rm -f /tmp/hud_logs_dump.tar.gz" >nul 2>&1
+if not "!_SCP_RC!"=="0" (
+    echo %M_ERR%failed to download log archive from CMU.
+    rmdir "!LOGDST!" 2>nul
+    exit /b 1
+)
+
+where tar >nul 2>&1
+if not errorlevel 1 (
+    tar -xzf "!LOGDST!\hud_logs_dump.tar.gz" -C "!LOGDST!" >nul 2>&1
+    if not errorlevel 1 del /q "!LOGDST!\hud_logs_dump.tar.gz" 2>nul
+)
+echo %M_OK%CMU logs saved to: !LOGDST!
 exit /b 0

@@ -11,6 +11,7 @@
 #include "hud_nav16.h"
 #include "hud_nav.h"   // MazdaIcon glyph IDs (HUD_*) — one enum, shared with the 1.5 path
 #include "common/aa_nav16_msg.h"   // AA_NAV16_MSG_* — the sender/receiver msgId contract
+#include "common/hud_config.h"     // explicit traffic_side override from /data_persist/hud_config
 #include "common/string_safe.h"
 
 #include <cstring>
@@ -281,10 +282,16 @@ uint8_t hud_nav16_glyph(const AaGuidance *g)
 {
     if (!g) return HUD_BLANK;
     switch (g->maneuver_type) {
-        case 32: case 33:  // RA_ENTER_EXIT_CW (clockwise = left-hand traffic)
-            return roundabout_glyph(g->roundabout_exit_angle, /*clockwise=*/true);
-        case 34: case 35:  // RA_ENTER_EXIT_CCW (counterclockwise = right-hand traffic)
-            return roundabout_glyph(g->roundabout_exit_angle, /*clockwise=*/false);
+        case 32: case 33: { // RA_ENTER_EXIT_CW (clockwise = left-hand traffic)
+            hud_config::load();
+            bool cw = hud_config::has_traffic_side() ? hud_config::is_lht() : true;
+            return roundabout_glyph(g->roundabout_exit_angle, cw);
+        }
+        case 34: case 35: { // RA_ENTER_EXIT_CCW (counterclockwise = right-hand traffic)
+            hud_config::load();
+            bool cw = hud_config::has_traffic_side() ? hud_config::is_lht() : false;
+            return roundabout_glyph(g->roundabout_exit_angle, cw);
+        }
         default:
             return (g->maneuver_type < 43) ? kManeuverGlyph[g->maneuver_type] : HUD_EMPTY;
     }
