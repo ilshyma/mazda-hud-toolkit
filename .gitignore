@@ -10,8 +10,13 @@ logs/
 
 # Build artifacts (local builds via Makefile)
 build/
+.build-tmp/
 m3-toolchain/
 patches
+
+# CMU logs and USB snapshots (local-only)
+logs-cmu/
+usb-snapshot-windows/
 
 # macOS junk
 .DS_Store
