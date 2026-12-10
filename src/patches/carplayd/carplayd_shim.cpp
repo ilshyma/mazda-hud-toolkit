@@ -62,14 +62,17 @@ typedef void* (*fn_ScreenCreate)(CFDictionaryRef params, CFDictionaryRef config)
 // ScreenRegister — libAirPlaySupport.so:0x306c
 typedef OSStatus (*fn_ScreenRegister)(void* screen);
 
-// ScreenStreamCreate — libAirPlaySupport.so:0x3574  (signature unverified)
-typedef OSStatus (*fn_ScreenStreamCreate)(void* inParam1, void* inParam2, void** outStream);
+// ScreenStreamCreate — libAirPlaySupport.so:0x3574
+typedef OSStatus (*fn_ScreenStreamCreate)(CFDictionaryRef inOptions, void** outStream);
 
-// ScreenStreamSetAVCC — delivers SPS/PPS extradata (signature unverified)
+// ScreenStreamSetAVCC — delivers SPS/PPS extradata
 typedef OSStatus (*fn_ScreenStreamSetAVCC)(void* stream, const uint8_t* data, size_t size);
 
-// ScreenStreamProcessData — delivers H.264 NALUs in AVCC format (signature unverified)
-typedef OSStatus (*fn_ScreenStreamProcessData)(void* stream, const uint8_t* data, size_t size, void* extra);
+// ScreenStreamProcessData — libAirPlaySupport.so:0x3ab8
+// ARM EABI: r0=stream, r1=data, r2=size, (r3 pad), [sp]=uint64_t displayTime, options, completion
+typedef OSStatus (*fn_ScreenStreamProcessData)(
+    void* stream, const uint8_t* data, size_t size,
+    uint64_t displayTime, void* options, void* completion);
 
 // ---------------------------------------------------------------------------
 // CoreFoundation function signatures (resolved at runtime via dlsym)
@@ -124,7 +127,6 @@ static const void* pValueCallBacks = NULL;
 // State
 // ---------------------------------------------------------------------------
 static pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
-static bool  g_initialized    = false;
 static bool  g_alt_registered = false;
 static void* g_main_screen    = NULL;
 static void* g_alt_screen     = NULL;
@@ -176,8 +178,8 @@ static void log_hex(const char* prefix, const uint8_t* data, size_t len) {
 
 __attribute__((constructor))
 static void resolve_symbols(void) {
-    if (g_initialized) return;
-    g_initialized = true;
+    if (orig_ScreenCreate && orig_ScreenRegister && pCFDictionaryCreateMutable)
+        return;
 
     // AirPlaySupport / CarPlay hooks
     orig_ScreenCreate       = (fn_ScreenCreate)dlsym(RTLD_NEXT, "ScreenCreate");
@@ -356,15 +358,16 @@ OSStatus ScreenRegister(void* screen) {
 }
 
 extern "C"
-OSStatus ScreenStreamCreate(void* inParam1, void* inParam2, void** outStream) {
+OSStatus ScreenStreamCreate(CFDictionaryRef inOptions, void** outStream) {
     resolve_symbols();
     static int stream_count = 0;
     stream_count++;
-    log_msg("ScreenStreamCreate #%d: p1=%p p2=%p", stream_count, inParam1, inParam2);
+    log_msg("ScreenStreamCreate #%d: inOptions=%p outStream=%p",
+            stream_count, inOptions, outStream);
 
     OSStatus err = orig_ScreenStreamCreate
-        ? orig_ScreenStreamCreate(inParam1, inParam2, outStream) : -1;
-    log_msg("ScreenStreamCreate #%d returned %d, outStream=%p",
+        ? orig_ScreenStreamCreate(inOptions, outStream) : -1;
+    log_msg("ScreenStreamCreate #%d returned %d, *outStream=%p",
             stream_count, err, outStream ? *outStream : NULL);
     return err;
 }
@@ -381,7 +384,8 @@ OSStatus ScreenStreamSetAVCC(void* stream, const uint8_t* data, size_t size) {
 
 extern "C"
 OSStatus ScreenStreamProcessData(void* stream, const uint8_t* data,
-                                  size_t size, void* extra) {
+                                 size_t size, uint64_t displayTime,
+                                 void* options, void* completion) {
     resolve_symbols();
     static uint32_t pkt_count   = 0;
     static size_t   total_bytes = 0;
@@ -406,5 +410,7 @@ OSStatus ScreenStreamProcessData(void* stream, const uint8_t* data,
     }
 
     return orig_ScreenStreamProcessData
-        ? orig_ScreenStreamProcessData(stream, data, size, extra) : -1;
+        ? orig_ScreenStreamProcessData(stream, data, size,
+                                       displayTime, options, completion)
+        : -1;
 }
