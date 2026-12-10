@@ -215,7 +215,9 @@ void preopen_hook(void *self, unsigned type, unsigned req)
     g_stat_seen++;
     pthread_mutex_unlock(&g_lock);
     fire_preopen(self);
+    pthread_mutex_lock(&g_lock);
     write_status(true);
+    pthread_mutex_unlock(&g_lock);
 }
 
 // Runtime-built trampoline stub (9 words). Entered from the patched OEM prologue

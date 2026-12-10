@@ -26,15 +26,17 @@ namespace hud_config {
 constexpr const char *kHudConfigPath = "/data_persist/hud_config";
 
 struct HudUserConfig {
-    bool lht;         // true = left-hand traffic (UK/JP/AU), false = RHT (default)
-    bool mph;         // true = miles/h, false = km/h (default)
-    bool loaded;      // true after first load() attempt (prevents re-reads)
-    bool file_found;  // true only when /data_persist/hud_config actually existed
+    bool lht;               // true = left-hand traffic (UK/JP/AU), false = RHT (default)
+    bool mph;               // true = miles/h, false = km/h (default)
+    bool has_traffic_side;  // true when traffic_side=LHT|RHT was explicitly set
+    bool has_speed_unit;    // true when speed_unit=KMH|MPH was explicitly set
+    bool loaded;            // true after first load() attempt (prevents re-reads)
+    bool file_found;        // true only when /data_persist/hud_config actually existed
 };
 
 inline HudUserConfig &instance()
 {
-    static HudUserConfig cfg = { false, false, false, false };
+    static HudUserConfig cfg = { false, false, false, false, false, false };
     return cfg;
 }
 
@@ -72,15 +74,19 @@ inline void load()
 
         if (strcasecmp(key, "traffic_side") == 0) {
             c.lht = (strcasecmp(val, "LHT") == 0);
+            c.has_traffic_side = (strcasecmp(val, "LHT") == 0 || strcasecmp(val, "RHT") == 0);
         } else if (strcasecmp(key, "speed_unit") == 0) {
             c.mph = (strcasecmp(val, "MPH") == 0);
+            c.has_speed_unit = (strcasecmp(val, "MPH") == 0 || strcasecmp(val, "KMH") == 0);
         }
     }
     fclose(f);
 }
 
-inline bool is_lht()  { return instance().lht; }
-inline bool is_mph()  { return instance().mph; }
+inline bool is_lht()            { return instance().lht; }
+inline bool is_mph()            { return instance().mph; }
+inline bool has_traffic_side()  { return instance().has_traffic_side; }
+inline bool has_speed_unit()    { return instance().has_speed_unit; }
 
 } // namespace hud_config
 

@@ -131,9 +131,20 @@ bool in_carplay_launcher(void)
 {
     char cmdline[512];
     read_cmdline(cmdline, sizeof(cmdline));
-    // Launcher cmdline contains both the service tag and the OEM .so path.
-    return (strstr(cmdline, "jciCARPLAY") != nullptr) ||
-           (strstr(cmdline, "blmjcicarplay.so") != nullptr);
+    // Strict basename check: argv[0] must be sm_svclauncher AND the
+    // cmdline must mention jciCARPLAY (the service tag). A loose
+    // strstr("jciCARPLAY") alone matches the watchdog's
+    //   sh -c killall jciCARPLAY
+    // child that inherits LD_PRELOAD — stay inert there.
+    const char *sp = strchr(cmdline, ' ');
+    size_t alen = sp ? (size_t)(sp - cmdline) : strlen(cmdline);
+    const char *base = cmdline;
+    for (size_t i = 0; i < alen; ++i)
+        if (cmdline[i] == '/') base = cmdline + i + 1;
+    size_t blen = alen - (size_t)(base - cmdline);
+    if (blen != 14 || memcmp(base, "sm_svclauncher", 14) != 0)
+        return false;
+    return (strstr(cmdline, "jciCARPLAY") != nullptr);
 }
 
 __attribute__((constructor))

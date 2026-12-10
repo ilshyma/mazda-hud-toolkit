@@ -414,8 +414,11 @@ backup() {
 
   if ! $SSH 'tar -czf /tmp/backup.tar.gz \
     /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml \
+    /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml \
     /jci/carplay/blmjcicarplay.so /jci/version.ini \
     /data_persist/cp-hud-mod /data_persist/splim_udpd_start.sh /data_persist/splim \
+    /data_persist/hud_config /data_persist/oem-aa-mod /data_persist/hud-mod-backup \
+    /data_persist/log/hud_shim_*.log /data_persist/log/hud_shim_*.log.old \
     2>/dev/null; ls -la /tmp/backup.tar.gz' | sed 's/^/  /'; then
     err "tar failed on CMU"
     return 1
@@ -530,6 +533,7 @@ kidmixer_base_install() {
     if $SSH 'mkdir -p /tmp/cp-hud-install' \
       && $SCP "$FILES/install.sh"                $CMU:/tmp/cp-hud-install/ \
       && $SCP "$FILES/libpatch-blmjcicarplay.so" $CMU:/tmp/cp-hud-install/ \
+      && { [ ! -f "$FILES/libpatch-carplayd.so" ] || $SCP "$FILES/libpatch-carplayd.so" $CMU:/tmp/cp-hud-install/; } \
       && { [ ! -f "$FILES/VERSION" ] || $SCP "$FILES/VERSION" $CMU:/tmp/cp-hud-install/; } \
       && $SSH 'cd /tmp/cp-hud-install && sh install.sh'; then
       return 0
@@ -1368,6 +1372,74 @@ carplay_log() {
 }
 
 # ============================================================================
+#  ADVANCED — menu G / H  (HUD logging toggle + collect)
+# ============================================================================
+log_collect_inner() {
+  local ts logdst
+  ts=$(date +%Y%m%d_%H%M%S)
+  logdst="$DIR/logs/hud_logs_$ts"
+  mkdir -p "$logdst"
+
+  info "collecting CMU logs, configs and dmesg..."
+  if ! $SSH 'dmesg > /tmp/hud_dmesg.txt 2>/dev/null; tar -czf /tmp/hud_logs_dump.tar.gz /data_persist/log /data_persist/nav_diag* /data_persist/hud_config /data_persist/oem-aa-mod/libpatch.conf /data_persist/oem-aa-mod/.version /tmp/carplay_bridge.log /tmp/hud_oem_speed /tmp/hud_carplay_active /tmp/aa_preopen.status /tmp/hud-usb-status.txt /tmp/nav_diag* /tmp/splim_launcher.log /tmp/hud_dmesg.txt /jci/sm/sm.conf /jci/sm/sm_WCP.conf /etc/devmgr_config_master.xml /etc/aap_system_attributes.xml /etc/aap_system_attributes_UCP.xml /jci/version.ini /jci/settings/configurations/blm_settings-system.xml /jci/settings/configurations/maz_cmu-root.xml 2>/dev/null; rm -f /tmp/hud_dmesg.txt; ls -la /tmp/hud_logs_dump.tar.gz' >/dev/null 2>&1; then
+    err "failed to package logs on CMU."
+    rmdir "$logdst" 2>/dev/null || true
+    return 1
+  fi
+
+  if ! $SCP "$CMU:/tmp/hud_logs_dump.tar.gz" "$logdst/hud_logs_dump.tar.gz" >/dev/null 2>&1; then
+    $SSH 'rm -f /tmp/hud_logs_dump.tar.gz' >/dev/null 2>&1
+    err "failed to download log archive from CMU."
+    rmdir "$logdst" 2>/dev/null || true
+    return 1
+  fi
+  $SSH 'rm -f /tmp/hud_logs_dump.tar.gz' >/dev/null 2>&1
+
+  if tar -xzf "$logdst/hud_logs_dump.tar.gz" -C "$logdst" >/dev/null 2>&1; then
+    rm -f "$logdst/hud_logs_dump.tar.gz"
+  fi
+  ok "CMU logs saved to: $logdst"
+}
+
+log_toggle() {
+  hdr "Toggle HUD logs"
+  if ! $SSH '[ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]' 2>/dev/null; then
+    err "HUD patch is not installed on CMU. Install first."
+    return 1
+  fi
+
+  local cur
+  cur=$($SSH "grep -i '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//' | tr -d '[:space:]'")
+  : "${cur:=false}"
+  info "current hud_log = $cur"
+
+  if printf '%s' "$cur" | grep -qiE '^(true|yes|on|1)$'; then
+    info "logging is ON — collecting all CMU logs + disabling"
+    log_collect_inner
+    if ! $SSH "sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = false/' /data_persist/oem-aa-mod/libpatch.conf"; then
+      err "failed to update libpatch.conf"
+      return 1
+    fi
+    ok "HUD logging disabled. Takes effect after reboot."
+  else
+    info "logging is OFF — collecting current CMU snapshot + enabling"
+    log_collect_inner
+    if ! $SSH "if grep -qi '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null; then sed -i 's/^[[:space:]]*hud_log[[:space:]]*=.*/hud_log = true/' /data_persist/oem-aa-mod/libpatch.conf; else printf '\nhud_log = true\n' >> /data_persist/oem-aa-mod/libpatch.conf; fi"; then
+      err "failed to update libpatch.conf"
+      return 1
+    fi
+    ok "HUD logging enabled."
+    info "drive to reproduce the issue, then toggle logs again to collect."
+    info "takes effect after reboot."
+  fi
+}
+
+log_collect() {
+  hdr "Collect HUD logs"
+  log_collect_inner
+}
+
+# ============================================================================
 #  UTILITY — menu 9
 # ============================================================================
 # ============================================================================
@@ -1496,6 +1568,9 @@ advanced_menu() {
     printf "  %sF%s   Force-start v16 speed daemon\n"                              "$C_BOLD" "$C_0"
     printf "  %sT%s   Live-tail v16 daemon log\n"                                  "$C_BOLD" "$C_0"
     printf "  %sC%s   CarPlay HUD arrow debug log\n"                               "$C_BOLD" "$C_0"
+    printf "\n  %sHUD logging%s\n" "$C_DIM" "$C_0"
+    printf "  %sG%s   Toggle HUD logs  (enable/disable on CMU via SSH)\n"         "$C_BOLD" "$C_0"
+    printf "  %sH%s   Collect HUD logs (download from CMU without toggling)\n"       "$C_BOLD" "$C_0"
     printf "\n  %s0%s   Back\n" "$C_BOLD" "$C_0"
     echo
     printf "> "
@@ -1511,6 +1586,8 @@ advanced_menu() {
       F|f) check && force_start_daemon ;;
       T|t) check && tail_log ;;
       C|c) check && carplay_log ;;
+      G|g) check && log_toggle ;;
+      H|h) check && log_collect ;;
       0|q|Q|"") return 0 ;;
       *) warn "invalid" ;;
     esac

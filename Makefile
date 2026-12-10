@@ -23,6 +23,7 @@
 M3TOOLCHAIN := ./m3-toolchain
 TRIPLE      := arm-cortexa9_neon-linux-gnueabi
 CXX         := $(M3TOOLCHAIN)/bin/$(TRIPLE)-g++
+STRIP       := $(M3TOOLCHAIN)/bin/$(TRIPLE)-strip
 SYSROOT     := $(M3TOOLCHAIN)/$(TRIPLE)/sysroot
 
 # OEM libraries we patch. Order doesn't matter.
@@ -98,12 +99,15 @@ COMMON_LDFLAGS  := --sysroot=$(SYSROOT) -shared \
 DEBUG_CXXFLAGS   := $(COMMON_CXXFLAGS) -O0 -g3 -DDEBUG
 DEBUG_LDFLAGS    := $(COMMON_LDFLAGS)
 
-# Release: -O3 with LTO across translation units, dead-section GC, stripped.
+# Release: -O3 with LTO across translation units, dead-section GC.
+# NOT -Wl,-s here: that strips ALL symbols including visibility("default")
+# exports needed for LD_PRELOAD. Instead, a post-link strip --strip-unneeded
+# removes debug info while keeping dynamic symbols intact.
 RELEASE_CXXFLAGS := $(COMMON_CXXFLAGS) -O3 -DNDEBUG \
                     -ffunction-sections -fdata-sections \
                     -flto
 RELEASE_LDFLAGS  := $(COMMON_LDFLAGS) -O3 -flto \
-                    -Wl,--gc-sections -Wl,-s
+                    -Wl,--gc-sections
 
 # Overridable so the probe's diag build lands beside, not over, the ship build:
 #   make BUILD_DIR=build-diag EXTRA_CXXFLAGS='-DHUD_NAV_DIAG -DLOG_LEVEL=1' release
@@ -164,6 +168,7 @@ $(DEBUG_DIR)/libpatch-$(1).so: $$(DEBUG_OBJS_$(1))
 
 $(RELEASE_DIR)/libpatch-$(1).so: $$(RELEASE_OBJS_$(1))
 	$$(CXX) $$^ $$(RELEASE_LDFLAGS) -Wl,-soname,libpatch-$(1).so -o $$@
+	$$(STRIP) --strip-unneeded $$@
 
 -include $$(DEBUG_OBJS_$(1):.o=.d)
 -include $$(RELEASE_OBJS_$(1):.o=.d)
