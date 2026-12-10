@@ -115,7 +115,7 @@ inline void hud_log_init(const char *tag) {
         pthread_mutex_lock(&_s.mtx);                                           \
         if (_s.fp) {                                                           \
             char _msg[256];                                                    \
-            std::snprintf(_msg, sizeof(_msg), src " " fmt, ##__VA_ARGS__);     \
+            snprintf(_msg, sizeof(_msg), src " " fmt, ##__VA_ARGS__);     \
             std::time_t _now = std::time(nullptr);                             \
             if (std::strcmp(_msg, _s.last_msg) != 0 ||                         \
                 (_now - _s.last_time) >= 2) {                                  \
@@ -127,7 +127,7 @@ inline void hud_log_init(const char *tag) {
                 std::fflush(_s.fp);                                            \
                 hud_log_detail::rotate_if_needed(_s);                          \
                 _s.last_time = _now;                                           \
-                std::snprintf(_s.last_msg, sizeof(_s.last_msg), "%s", _msg);   \
+                snprintf(_s.last_msg, sizeof(_s.last_msg), "%s", _msg);   \
             }                                                                  \
         }                                                                      \
         pthread_mutex_unlock(&_s.mtx);                                         \
