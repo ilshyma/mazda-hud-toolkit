@@ -408,6 +408,8 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
                 }
                 HUD_LOG("CP-in", "dist_m=%d disp=%d unit=%u", dist, disp, unit);
                 hud_on_distance(dist, /*time_until*/0, disp, unit);
+            } else {
+                HUD_LOG("CP-in", "dist_skip raw=%u", static_cast<unsigned>(raw_dist));
             }
         }
         // [BUILD-19] Imminent = Apple's active maneuverList[0] (iAP2 TLV 0x000D) carried in THIS guidance
