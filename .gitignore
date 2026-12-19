@@ -10,6 +10,7 @@ logs/
 
 # Build artifacts (local builds via Makefile)
 build/
+test/build/
 m3-toolchain/
 patches
 
