@@ -244,12 +244,13 @@ uint32_t read_u16(const uint8_t *b, long n, int off)
 
 // [BUILD-19] Map the guidance maneuverList head (a FULL burst index) to a buffered entry. g_buf is
 // compacted (idx0 + context types skipped), so a head pointing at the heading/context entry won't match;
-// fall through to head+1 (the next displayable, which the window always carries). Returns a g_buf index,
-// or -1 if neither is buffered yet (caller KEEPS the previous selection — never flash buf[0]).
+// fall through to the first buffered displayable maneuver at or after head (handles multiple consecutive
+// context entries like StartRoute + FollowRoad). Returns a g_buf index, or -1 if none is buffered yet
+// (caller KEEPS the previous selection — never flash buf[0]).
 int select_by_head(uint32_t head)
 {
-    for (int i = 0; i < g_buf_count; ++i) if (g_buf[i].idx == head)     return i;
-    for (int i = 0; i < g_buf_count; ++i) if (g_buf[i].idx == head + 1) return i;
+    for (int i = 0; i < g_buf_count; ++i) if (g_buf[i].idx == head) return i;
+    for (int i = 0; i < g_buf_count; ++i) if (g_buf[i].idx > head)  return i;
     return -1;
 }
 
@@ -384,8 +385,12 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
         // sender (seqlock_end → g_cv.notify_one).  Without this ordering the sender could
         // read arrow + distance=0 on the first guidance msg of a new route.
         if (n >= kGuidanceDistOff + 4) {
-            int32_t dist = (int32_t)(*reinterpret_cast<const uint32_t *>(b + kGuidanceDistOff));
-            if (dist > 0 && dist <= 100000) {
+            uint32_t raw_dist = *reinterpret_cast<const uint32_t *>(b + kGuidanceDistOff);
+            // Sanity upper bound 5,000 km (5,000,000 m): rejects uninitialized/sentinel values
+            // (e.g. 0xFFFFFFFF) while supporting long highway stretches (>100 km) without
+            // starving g_have_distance or freezing the HUD distance readout.
+            if (raw_dist > 0 && raw_dist <= 5000000u) {
+                int32_t  dist = static_cast<int32_t>(raw_dist);
                 int32_t  disp; uint32_t unit;
                 // Explicit hud_config (user) -> cmu_config (factory XML) -> default KM
                 hud_config::load();
@@ -394,29 +399,33 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
                                ? hud_config::is_mph()
                                : cmu_config::is_mph();
                 if (mph) {
-                    int32_t ft = dist * 3281 / 1000;  // meters -> feet (approx)
+                    int32_t ft = (dist < 1000) ? (dist * 3281 / 1000) : 1000;
                     if (ft < 1000) { unit = 6; disp = ft * 1000; }   // feet (DISPLAY_DISTANCE_UNIT 6)
-                    else           { unit = 5; disp = dist * 10 / 16; }  // miles (approx m->mi*10)
+                    else           { unit = 5; disp = static_cast<int32_t>(static_cast<int64_t>(dist) * 1000 / 1609); }  // miles*10*100
                 } else {
                     if (dist < 1000) { unit = 1; disp = dist * 1000; }  // meters
                     else             { unit = 3; disp = dist;        }  // km
                 }
                 HUD_LOG("CP-in", "dist_m=%d disp=%d unit=%u", dist, disp, unit);
                 hud_on_distance(dist, /*time_until*/0, disp, unit);
+            } else {
+                HUD_LOG("CP-in", "dist_skip raw=%u", static_cast<unsigned>(raw_dist));
             }
         }
         // [BUILD-19] Imminent = Apple's active maneuverList[0] (iAP2 TLV 0x000D) carried in THIS guidance
         // msg — the authoritative "next maneuver" burst-index (disasm-proven @0x458, count @0x656). This
         // REPLACES the old content-anchor + dist-jump advance (which matched the dist-oracle only ~45-49%
         // on recalc-heavy drives, holding the HUD on an already-passed maneuver). Select the buffered
-        // maneuver with that index; a context/heading head resolves to head+1 inside select_by_head.
+        // maneuver with that index; a context/heading head resolves to the next displayable inside select_by_head.
         uint32_t cnt = read_u16(b, n, kManListCntOff);
         if (cnt > 0) {
             uint32_t head = read_u16(b, n, kManListOff);
+            // Remember the authoritative head even if the 0x8059 burst hasn't buffered it
+            // yet, so the incoming 0x8059 messages paint the first maneuver immediately.
+            g_last_head = head;
+            g_last_head_valid = true;
             int sel = select_by_head(head);
             if (sel >= 0) {
-                g_last_head = head;
-                g_last_head_valid = true;
                 emit_selection(sel);
             }
             // sel < 0: head not buffered yet (mid-rebuild / transient ~0.2%) -> KEEP previous selection.

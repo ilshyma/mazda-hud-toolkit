@@ -350,6 +350,7 @@ std::atomic<bool>       g_stop{false};          // stop requested
 std::atomic<uint32_t>   g_splim_tick{0};        // [VN-PATCH] ticker -> wakes sender to re-poll splim + re-assert
 std::atomic<bool>       g_have_guidance{false}; // [KEEPALIVE] route active -> re-assert HUD frame each tick
 std::atomic<bool>       g_have_distance{false}; // [0m-FIX] true after first valid hud_on_distance(); gates initial frame send
+constexpr uint32_t      kDistGraceTicks = 4;    // [v2.7.4.6] ~2 s grace wait (4 * 500 ms) before showing arrow without dist
 std::atomic<long>       g_last_nav{0};          // [NAV-END] unix sec of last nav msg; sender clears HUD if stale
 std::atomic<bool>       g_clear_req{false};     // [NAV-END] in-app nav-off (TBT off, CarPlay still connected) -> blank maneuver, KEEP sign
 std::atomic<bool>       g_fullclear_req{false}; // [NAV-END] session gone / phone unplugged (cp_deactive_cb) -> FULL wipe incl sign
@@ -787,6 +788,8 @@ void *sender_main(void *)
     uint32_t     last_processed = 0;
     uint32_t     prev_key = 0;     // splim_key() of the last reading we acted on
     uint32_t     last_tick = 0;
+    bool         waiting_dist = false;   // [v2.7.4.6] grace wait for first valid dist
+    uint32_t     wait_start_tick = 0;
     const NaviSnapshot blankSnap = {};
 
     // [UNIFIED] Cooperative mode (svcjcinavi merge shim present, SplimReading::coop):
@@ -837,8 +840,21 @@ void *sender_main(void *)
         const SplimReading sp = read_splim();
         const uint32_t key = splim_key(sp);
         const bool splim_changed = (key != prev_key);
-        const bool live = g_have_guidance.load(std::memory_order_relaxed) &&
-                          g_have_distance.load(std::memory_order_relaxed);
+        const bool have_guid = g_have_guidance.load(std::memory_order_relaxed);
+        const bool have_dist = g_have_distance.load(std::memory_order_relaxed);
+        const uint32_t cur_tick = g_splim_tick.load(std::memory_order_relaxed);
+        bool dist_ready = have_dist;
+        if (have_guid && !have_dist) {
+            if (!waiting_dist) {
+                waiting_dist = true;
+                wait_start_tick = cur_tick;
+            } else if (cur_tick - wait_start_tick >= kDistGraceTicks) {
+                dist_ready = true;
+            }
+        } else {
+            waiting_dist = false;
+        }
+        const bool live = have_guid && dist_ready;
         // [OVERSPEED] When carspeed_d flags over-speed, BLINK the limit glyph by
         // painting 0 on alternate 2Hz-ticker phases (~1Hz blink, steady regardless
         // of AA wake rate). Modulate ONLY the painted value: the TRUE splim still
