@@ -45,24 +45,40 @@ if [ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ]; then
                 sh "$RUNNER" uninstall
                 break
             elif [ $RC -eq 1 ]; then
-                _LCUR=$(grep -i '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//')
-                if echo "$_LCUR" | grep -qiE '^(true|yes|on|1)$'; then
-                    _LBTN="Logs OFF + Dump"
-                    _LTXT="HUD patch v${CUR_VER:-$MOD_VER}\nLogging is ON."
-                else
-                    _LBTN="Logs ON"
-                    _LTXT="HUD patch v${CUR_VER:-$MOD_VER}\nLogging is OFF."
-                fi
                 $DLG --3-button-dialog --title="$TITLE" \
-                  --text="$_LTXT" \
-                  --ok-label="Check Status" --cancel-label="$_LBTN" --button3-label="Back"
+                  --text="HUD patch v${CUR_VER:-$MOD_VER}" \
+                  --ok-label="Check Status" --cancel-label="Logs" --button3-label="Back"
                 RC2=$?
                 if [ $RC2 -eq 0 ]; then
                     sh "$RUNNER" status
                     break
                 elif [ $RC2 -eq 1 ]; then
-                    sh "$RUNNER" log_toggle
-                    break
+                    _LCUR=$(grep -i '^[[:space:]]*hud_log[[:space:]]*=' /data_persist/oem-aa-mod/libpatch.conf 2>/dev/null | tail -1 | sed 's/.*=[[:space:]]*//')
+                    if echo "$_LCUR" | grep -qiE '^(true|yes|on|1)$'; then
+                        _TBTN="Text OFF"
+                        _TTXT="Text logs: ON"
+                    else
+                        _TBTN="Text ON"
+                        _TTXT="Text logs: OFF"
+                    fi
+                    if ps | grep -v grep | grep -q '[a]uto_cap_waze.sh'; then
+                        _WBTN="Waze OFF"
+                        _WTXT="Waze capture: ON"
+                    else
+                        _WBTN="Waze ON"
+                        _WTXT="Waze capture: OFF"
+                    fi
+                    $DLG --3-button-dialog --title="$TITLE — Logs" \
+                      --text="$_TTXT\n$_WTXT" \
+                      --ok-label="$_TBTN" --cancel-label="$_WBTN" --button3-label="Back"
+                    RC3=$?
+                    if [ $RC3 -eq 0 ]; then
+                        sh "$RUNNER" log_toggle
+                        break
+                    elif [ $RC3 -eq 1 ]; then
+                        sh "$RUNNER" waze_log_toggle
+                        break
+                    fi
                 fi
             else
                 break

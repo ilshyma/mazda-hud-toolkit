@@ -43,6 +43,9 @@ for x in aap_system_attributes.xml aap_system_attributes_UCP.xml; do
   fi
 done
 
+# stop auto_cap_waze.sh if running
+for p in $(ps | grep -v grep | grep 'auto_cap_waze' | awk '{print $1}'); do kill "$p" 2>/dev/null; done
+
 # stop waze-fb-daemon if running
 for p in $(ps | grep -v grep | grep 'waze-fb-daemon' | awk '{print $1}'); do kill "$p" 2>/dev/null; done
 # remove waze-fb-daemon autostart from stage_wifi.sh

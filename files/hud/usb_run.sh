@@ -50,7 +50,7 @@ shim_state() {
 }
 
 case "$ACTION" in
-  install|uninstall|status|log_toggle) ;;
+  install|uninstall|status|log_toggle|waze_log_toggle) ;;
   check)
     [ -f /data_persist/oem-aa-mod/libpatch-svcjcinavi.so ] || { echo "MISS the HUD patch is not installed"; exit 3; }
     rc=0
@@ -142,7 +142,7 @@ case "$ACTION" in
     [ -n "$ver" ] && echo "INFO version: $ver"
     echo "=== selftest: $ok passed, $fail failed ==="
     exit $rc ;;
-  *) echo "usage: $0 install|uninstall|status|check|selftest|log_toggle"; exit 2 ;;
+  *) echo "usage: $0 install|uninstall|status|check|selftest|log_toggle|waze_log_toggle"; exit 2 ;;
 esac
 # --- one copy only ----------------------------------------------------------
 # The lock holds the owner's pid, so a run that died (the unit kept /tmp) does
@@ -190,6 +190,7 @@ case "$ACTION" in
   uninstall) dialog "Removing the HUD patch...\nDo not remove the USB drive." ;;
   status)    dialog "Checking the HUD patch..." ;;
   log_toggle) dialog "Toggling HUD logs..." ;;
+  waze_log_toggle) dialog "Toggling Waze capture..." ;;
 esac
 
 VER=$(grep '^JCI_SW_VER=' /jci/version.ini 2>/dev/null | cut -d'"' -f2 | sed 's/MAZ_CMU-150_//')
@@ -786,6 +787,46 @@ log_toggle)
     fi
     result OK "HUD logging enabled. CMU snapshot saved." "USB folder:\n$(basename "$HLOGDIR")/\nDrive, then tap Logs OFF + Dump." "Takes effect after reboot."
     cp -a "$RUN/system.txt" "$HLOGDIR/" 2>/dev/null
+  fi
+  finish 2 ;;
+
+waze_log_toggle)
+  CAP_SCRIPT=/data_persist/oem-aa-mod/auto_cap_waze.sh
+  CAP_PID=$(pid_of auto_cap_waze.sh)
+  if [ -n "$CAP_PID" ]; then
+    panel "Waze capture running (PID $CAP_PID) -> stopping"
+    kill "$CAP_PID" 2>/dev/null
+    sleep 1
+    kill -0 "$CAP_PID" 2>/dev/null && kill -9 "$CAP_PID" 2>/dev/null
+    result OK "Waze capture stopped." "PID $CAP_PID killed." ""
+  else
+    if [ ! -f "$CAP_SCRIPT" ]; then
+      result E9 "auto_cap_waze.sh not found." "" "Install the patch first (v2.8.0+)."
+      finish 1
+    fi
+    USB_MNT=""
+    for m in /tmp/mnt/sd*; do
+      [ -d "$m" ] && grep -q "^/dev/sd" /proc/mounts 2>/dev/null && USB_MNT="$m" && break
+    done
+    if [ -z "$USB_MNT" ]; then
+      STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
+      case "$STICK_ROOT" in /tmp/mnt/sd*) USB_MNT="$STICK_ROOT" ;; esac
+    fi
+    if [ -z "$USB_MNT" ]; then
+      result E9 "No USB drive found." "" "Insert a USB stick and try again."
+      finish 1
+    fi
+    mount -o remount,rw "$USB_MNT" 2>/dev/null
+    mkdir -p "$USB_MNT/waze_caps"
+    nohup sh "$CAP_SCRIPT" --watch 10 0 > /dev/null 2>&1 &
+    NEW_PID=$!
+    sleep 1
+    if kill -0 "$NEW_PID" 2>/dev/null; then
+      result OK "Waze capture started." "PID $NEW_PID\nFrames -> $USB_MNT/waze_caps/" ""
+    else
+      result E9 "Waze capture failed to start." "" "Check auto_cap_waze.sh manually."
+      finish 1
+    fi
   fi
   finish 2 ;;
 esac
