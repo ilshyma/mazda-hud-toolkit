@@ -804,13 +804,21 @@ waze_log_toggle)
       result E9 "auto_cap_waze.sh not found." "" "Install the patch first (v2.8.0+)."
       finish 1
     fi
+    is_nav_sd() {
+      [ -d "$1/NNG" ] || [ -d "$1/nng" ] || [ -d "$1/content/map" ] && return 0
+      [ -d "$1/license" ] && [ -d "$1/content" ] && return 0
+      return 1
+    }
     USB_MNT=""
-    for m in /tmp/mnt/sd*; do
-      [ -d "$m" ] && grep -q "^/dev/sd" /proc/mounts 2>/dev/null && USB_MNT="$m" && break
-    done
+    STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
+    case "$STICK_ROOT" in /tmp/mnt/sd*)
+      is_nav_sd "$STICK_ROOT" || USB_MNT="$STICK_ROOT" ;;
+    esac
     if [ -z "$USB_MNT" ]; then
-      STICK_ROOT=$(cd "$D/.." 2>/dev/null && pwd)
-      case "$STICK_ROOT" in /tmp/mnt/sd*) USB_MNT="$STICK_ROOT" ;; esac
+      for m in $(awk '$1 ~ /^\/dev\/sd/ && $2 ~ /^\/tmp\/mnt\/[a-zA-Z0-9_]+$/ {print $2}' /proc/mounts); do
+        is_nav_sd "$m" && continue
+        USB_MNT="$m"; break
+      done
     fi
     if [ -z "$USB_MNT" ]; then
       result E9 "No USB drive found." "" "Insert a USB stick and try again."
@@ -822,7 +830,7 @@ waze_log_toggle)
     NEW_PID=$!
     sleep 1
     if kill -0 "$NEW_PID" 2>/dev/null; then
-      result OK "Waze capture started." "PID $NEW_PID\nFrames -> $USB_MNT/waze_caps/" ""
+      result OK "Waze capture started (10s, unlimited)." "USB drive required — frames -> $USB_MNT/waze_caps/" "PID $NEW_PID"
     else
       result E9 "Waze capture failed to start." "" "Check auto_cap_waze.sh manually."
       finish 1
