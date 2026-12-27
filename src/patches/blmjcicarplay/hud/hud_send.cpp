@@ -38,6 +38,7 @@
 
 #include "../patch.h"
 #include "hud_send.h"
+#include "waze_fb_rx.h"
 #include "../oem/libjcivbsnaviclient.h"   // OEM transport (libjcidbus + VBS_NAVI_*)
 #include "common/hud_share.h"              // OEM speed + CarPlay-active hand-off with the svcjcinavi shim
 #include "common/hud_config.h"             // traffic_side override from /data_persist/hud_config
@@ -1085,11 +1086,13 @@ void hud_send_start(void)
         return;
     }
     g_sender_thread_up = true;
+    waze_fb_rx_start();
     LOGD("hud_send_start: sender thread spawned (OEM D-Bus setup deferred to thread)");
 }
 
 void hud_send_stop(void)
 {
+    waze_fb_rx_stop();
     if (!g_sender_thread_up) return;
 
     // Signal stop + wake the sender from its cv wait. The sender thread sends

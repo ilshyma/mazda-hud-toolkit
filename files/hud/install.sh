@@ -214,7 +214,39 @@ rm -f /data_persist/splim_udpd_start.sh /data_persist/cp-hud-mod/splim_udpd \
       /data_persist/cp-hud-mod/splim_bridge.sh /data_persist/splim /tmp/splim_v16_last
 rm -rf /tmp/splim_v16_cache
 
-# --- 6) hud_config (traffic side + speed unit for the shim) ------------------
+# --- 6) waze-fb-daemon (framebuffer → HUD bridge for Waze nav) ---------------
+if [ -f "$SRC/waze-fb-daemon-arm" ]; then
+  cp -f "$SRC/waze-fb-daemon-arm" "$MOD_DIR/waze-fb-daemon"
+  chmod 0755 "$MOD_DIR/waze-fb-daemon"
+  log "installed $MOD_DIR/waze-fb-daemon"
+
+  STAGE=/jci/scripts/stage_wifi.sh
+  if [ -f "$STAGE" ]; then
+    if ! grep -q 'waze-fb-daemon' "$STAGE"; then
+      backup_once "$STAGE"
+      cat >> "$STAGE" <<'WAZEFB'
+# tweaks:waze-fb-daemon:begin
+if [ -x /data_persist/oem-aa-mod/waze-fb-daemon ] && ! ps | grep -v grep | grep -q 'waze-fb-daemon'; then
+    nohup /data_persist/oem-aa-mod/waze-fb-daemon >/dev/null 2>&1 &
+fi
+# tweaks:waze-fb-daemon:end
+WAZEFB
+      log "added waze-fb-daemon autostart to $STAGE"
+    else
+      log "waze-fb-daemon autostart already in $STAGE"
+    fi
+  else
+    log "WARNING: $STAGE not found — start waze-fb-daemon manually or via SSH"
+  fi
+fi
+if [ -f "$SRC/auto_cap_waze.sh" ]; then
+  cp -f "$SRC/auto_cap_waze.sh" "$MOD_DIR/auto_cap_waze.sh"
+  chmod 0755 "$MOD_DIR/auto_cap_waze.sh"
+  log "installed $MOD_DIR/auto_cap_waze.sh (diagnostic capture tool)"
+fi
+
+# --- 7) hud_config (traffic side + speed unit for the shim) ------------------
+# (renumbered from 6)
 if [ -f "$SRC/hud_config" ]; then
   # strip CR: toolkit.bat writes the file with CRLF line endings
   tr -d '\r' < "$SRC/hud_config" > /data_persist/hud_config
@@ -237,4 +269,5 @@ for s in jciCARPLAY jciAAPA jcinavi aap_service; do
 done
 log "  NaviSupported=$(grep -oE '<name>NaviSupported</name><value>[A-Z]+' "$MASTER" 2>/dev/null | grep -oE '[A-Z]+$')"
 log "  config: $(grep -E '^(hud_transport|force_street_name|force_street_name_native|use_protocol_v1_6)' "$MOD_DIR/libpatch.conf" | tr '\n' ' ')"
+log "  waze-fb-daemon: $([ -x "$MOD_DIR/waze-fb-daemon" ] && echo installed || echo NOT_INSTALLED)"
 log "DONE. Reboot the unit to load the shims."

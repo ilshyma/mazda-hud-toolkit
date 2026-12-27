@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Receives compact WazeHudPacket datagrams from waze-fb-daemon on
+// /tmp/waze_fb_hud.sock and feeds them into hud_send.cpp when native iAP2
+// turn-by-turn has been silent for >= 2.0 s.
+
+#include "waze_fb_rx.h"
+#include "hud_send.h"
+#include "../patch.h"
+#include "../../waze_fb_daemon/waze_fb_ipc.h"
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+extern void hud_request_clear(void);
+
+namespace {
+
+std::atomic<bool> g_rx_stop{false};
+std::atomic<long> g_last_iap2_ms{0};
+std::atomic<long> g_last_ts_touch_ms{0};
+pthread_t         g_rx_thread = 0;
+bool              g_rx_up     = false;
+
+static long now_mono_ms()
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000L + (long)(ts.tv_nsec / 1000000L);
+}
+
+static bool map_waze_arrow_to_proto(uint8_t waze_arrow,
+                                    uint32_t& turn_event,
+                                    uint32_t& turn_side,
+                                    int32_t&  turn_angle)
+{
+    turn_event = 0;
+    turn_side  = 3; // UNSPECIFIED
+    turn_angle = 0;
+    switch (waze_arrow) {
+    case WAZE_ARROW_STRAIGHT:
+        turn_event = 14; turn_side = 3; return true;
+    case WAZE_ARROW_LEFT:
+        turn_event = 4;  turn_side = 1; return true;
+    case WAZE_ARROW_RIGHT:
+        turn_event = 4;  turn_side = 2; return true;
+    case WAZE_ARROW_SLIGHT_LEFT:
+        turn_event = 3;  turn_side = 1; return true;
+    case WAZE_ARROW_SLIGHT_RIGHT:
+        turn_event = 3;  turn_side = 2; return true;
+    case WAZE_ARROW_UTURN:
+        turn_event = 6;  turn_side = 1; return true;
+    case WAZE_ARROW_ROUNDABOUT:
+        // Neutral straight-through RHT roundabout glyph (43 = 37 + 6), because
+        // Waze displays only a static ring + exit digit with no exit arrow head.
+        turn_event = 13; turn_side = 2; turn_angle = 0; return true;
+    case WAZE_ARROW_ARRIVAL:
+        turn_event = 19; turn_side = 3; return true;
+    default:
+        return false;
+    }
+}
+
+static void* rx_main(void*)
+{
+    unlink(WAZE_FB_SOCK_PATH);
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        LOGE("waze_fb_rx: socket() failed: %s", strerror(errno));
+        return nullptr;
+    }
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, WAZE_FB_SOCK_PATH, sizeof(addr.sun_path) - 1);
+
+    if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0) {
+        LOGE("waze_fb_rx: bind(%s) failed: %s", WAZE_FB_SOCK_PATH, strerror(errno));
+        close(fd);
+        return nullptr;
+    }
+    chmod(WAZE_FB_SOCK_PATH, 0666);
+
+    struct timeval tv;
+    tv.tv_sec  = 0;
+    tv.tv_usec = 250 * 1000; // 250 ms recv timeout for responsive shutdown
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+    LOGD("waze_fb_rx: listening on %s (iAP2 silence >= %dms)",
+         WAZE_FB_SOCK_PATH, WAZE_FB_DEFAULT_IAP2_SILENCE_MS);
+
+    bool waze_owning = false;
+    while (!g_rx_stop.load(std::memory_order_relaxed)) {
+        WazeHudPacket pkt;
+        ssize_t n = recv(fd, &pkt, sizeof(pkt), 0);
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) continue;
+            LOGW("waze_fb_rx: recv error: %s", strerror(errno));
+            continue;
+        }
+        if ((size_t)n != sizeof(pkt) || pkt.magic != WAZE_FB_MAGIC || pkt.version != WAZE_FB_VERSION) {
+            continue;
+        }
+
+        // Native iAP2 always wins immediately.
+        long last_iap2 = g_last_iap2_ms.load(std::memory_order_relaxed);
+        long cur = now_mono_ms();
+        if (last_iap2 > 0 && (cur - last_iap2) < WAZE_FB_DEFAULT_IAP2_SILENCE_MS) {
+            waze_owning = false;
+            continue;
+        }
+
+        if (pkt.clear) {
+            if (waze_owning) {
+                hud_request_clear();
+                waze_owning = false;
+                LOGD("waze_fb_rx: CLEAR seq=%u", (unsigned)pkt.seq);
+            }
+            continue;
+        }
+
+        uint32_t turn_event = 0, turn_side = 3;
+        int32_t  turn_angle = 0;
+        if (!map_waze_arrow_to_proto(pkt.arrow, turn_event, turn_side, turn_angle)) {
+            continue;
+        }
+
+        char road_label[32];
+        if (pkt.arrow == WAZE_ARROW_ROUNDABOUT && pkt.roundabout_exit >= 1 && pkt.roundabout_exit <= 9) {
+            snprintf(road_label, sizeof(road_label), "Exit %u", (unsigned)pkt.roundabout_exit);
+        } else {
+            road_label[0] = ' ';
+            road_label[1] = '\0';
+        }
+
+        if (pkt.dist_unit == 1 || pkt.dist_unit == 3) {
+            // hud_on_distance() divides display_distance by 100 -> multiply dist_dec by 100.
+            hud_on_distance(0, 0, (int32_t)pkt.dist_dec * 100, (uint32_t)pkt.dist_unit);
+        }
+        hud_on_next_turn(road_label, turn_side, turn_event, turn_angle,
+                         (int32_t)pkt.roundabout_exit);
+        waze_owning = true;
+        LOGV("waze_fb_rx: PUSH seq=%u icon=%u dist=%s exit=%u",
+             (unsigned)pkt.seq, (unsigned)pkt.mazda_icon,
+             pkt.dist_str, (unsigned)pkt.roundabout_exit);
+    }
+
+    close(fd);
+    unlink(WAZE_FB_SOCK_PATH);
+    LOGD("waze_fb_rx: stopped");
+    return nullptr;
+}
+
+} // namespace
+
+void waze_fb_rx_mark_iap2(void)
+{
+    long cur = now_mono_ms();
+    g_last_iap2_ms.store(cur, std::memory_order_relaxed);
+
+    // Throttle timestamp file touch to <= 4 Hz so iAP2 callback path stays cheap.
+    long prev_touch = g_last_ts_touch_ms.load(std::memory_order_relaxed);
+    if (prev_touch == 0 || (cur - prev_touch) >= 250) {
+        g_last_ts_touch_ms.store(cur, std::memory_order_relaxed);
+        int fd = open(WAZE_FB_IAP2_TS_PATH, O_CREAT | O_WRONLY, 0644);
+        if (fd >= 0) {
+            close(fd);
+            utimes(WAZE_FB_IAP2_TS_PATH, nullptr);
+        }
+    }
+}
+
+void waze_fb_rx_start(void)
+{
+    if (g_rx_up) return;
+    g_rx_stop.store(false, std::memory_order_release);
+    if (pthread_create(&g_rx_thread, nullptr, rx_main, nullptr) == 0) {
+        g_rx_up = true;
+    } else {
+        LOGE("waze_fb_rx: pthread_create failed");
+    }
+}
+
+void waze_fb_rx_stop(void)
+{
+    if (!g_rx_up) return;
+    g_rx_stop.store(true, std::memory_order_release);
+    pthread_join(g_rx_thread, nullptr);
+    g_rx_up     = false;
+    g_rx_thread = 0;
+}

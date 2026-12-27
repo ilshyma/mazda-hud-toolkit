@@ -43,8 +43,17 @@ for x in aap_system_attributes.xml aap_system_attributes_UCP.xml; do
   fi
 done
 
+# stop waze-fb-daemon if running
+for p in $(ps | grep -v grep | grep 'waze-fb-daemon' | awk '{print $1}'); do kill "$p" 2>/dev/null; done
+# remove waze-fb-daemon autostart from stage_wifi.sh
+STAGE=/jci/scripts/stage_wifi.sh
+if [ -f "$STAGE" ] && grep -q 'waze-fb-daemon' "$STAGE"; then
+  sed -i '/tweaks:waze-fb-daemon:begin/,/tweaks:waze-fb-daemon:end/d' "$STAGE"
+  log "removed waze-fb-daemon autostart from $STAGE"
+fi
+
 rm -rf "$MOD_DIR" && log "removed $MOD_DIR"
-rm -f /data_persist/hud_config /tmp/hud_oem_speed /tmp/hud_carplay_active
+rm -f /data_persist/hud_config /tmp/hud_oem_speed /tmp/hud_carplay_active /tmp/waze_fb_hud.sock
 sync
 mount -o remount,ro / 2>/dev/null
 

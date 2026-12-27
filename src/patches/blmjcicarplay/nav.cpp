@@ -52,6 +52,7 @@
 
 #include "patch.h"
 #include "hud/hud_send.h"
+#include "hud/waze_fb_rx.h"
 #include "common/hud_config.h"
 #include "common/cmu_config.h"
 #include "common/hud_log.h"
@@ -290,6 +291,7 @@ void emit_selection(int sel)
              g_disp_event, g_disp_side, g_disp_angle, g_disp_number, g_disp_road);
         HUD_LOG("CP-in", "event=%u side=%u angle=%d road=\"%s\"",
                 g_disp_event, g_disp_side, g_disp_angle, g_disp_road);
+        waze_fb_rx_mark_iap2();
         hud_on_status(1);
         hud_on_next_turn(g_disp_road[0] ? g_disp_road : " ",
                          g_disp_side, g_disp_event, g_disp_angle, g_disp_number);
@@ -406,6 +408,7 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
                     if (dist < 1000) { unit = 1; disp = dist * 1000; }  // meters
                     else             { unit = 3; disp = dist;        }  // km
                 }
+                waze_fb_rx_mark_iap2();
                 HUD_LOG("CP-in", "dist_m=%d disp=%d unit=%u", dist, disp, unit);
                 hud_on_distance(dist, /*time_until*/0, disp, unit);
             } else {

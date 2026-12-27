@@ -1,4 +1,5 @@
-16eeb132c17b4c73957ea48a3c078431  libpatch-aap_service.so
-f6594200018619d61e631633886815b1  libpatch-blmjciaapa.so
-d265c86535803e1eea921a50c59b044d  libpatch-blmjcicarplay.so
-0bb257570e90d7eba3a50d22cbd9815b  libpatch-svcjcinavi.so
+06e75747fe53789b91f8ba9a9bd2ddf8 libpatch-blmjcicarplay.so
+f6594200018619d61e631633886815b1 libpatch-blmjciaapa.so
+0bb257570e90d7eba3a50d22cbd9815b libpatch-svcjcinavi.so
+16eeb132c17b4c73957ea48a3c078431 libpatch-aap_service.so
+7689df03032e34a365380dd0581d6e7e waze-fb-daemon-arm

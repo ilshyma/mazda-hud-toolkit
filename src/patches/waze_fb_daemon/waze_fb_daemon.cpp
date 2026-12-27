@@ -1,0 +1,382 @@
+// waze_fb_daemon.cpp — Lightweight /dev/fb1 Waze CarPlay parser daemon
+// Target: Mazda Connect 1 (CMU150), ARM Cortex-A9, glibc 2.11.1+
+//
+// Reads ONLY Y-luma bytes from UYVY422 /dev/fb1 (800x480 active page via pan).
+// Never writes to /dev/fb1. Never touches Android Auto.
+//
+// Default driving-grade timers:
+//   --poll-ms 300           (~3.3 fps)
+//   --confirm 2             (2 consecutive matching reads -> ~0.3-0.6 s reaction)
+//   --hold-ms 1200          (1.2 s hold after card disappears before CLEAR)
+//   --iap2-silence-ms 2000  (instant yield on native iAP2; resume after 2.0 s silence)
+//
+// Host test modes:
+//   --raw-y <file.y>        parse a single 800x480 raw Y file and print result
+//   --batch-y <dir>         parse all *.y files in <dir> and print TSV summary
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#include <linux/fb.h>
+#endif
+
+#include <string>
+#include <vector>
+#include <algorithm>
+
+#include "waze_fb_ipc.h"
+#include "waze_fb_parser.h"
+
+static volatile sig_atomic_t g_stop = 0;
+
+static void handle_sig(int) {
+    g_stop = 1;
+}
+
+static uint64_t now_mono_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
+}
+
+static uint64_t now_wall_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
+}
+
+static bool is_iap2_active(const char* ts_path, int silence_ms) {
+    struct stat st;
+    if (stat(ts_path, &st) != 0) return false;
+    uint64_t file_ms = (uint64_t)st.st_mtime * 1000ULL;
+    uint64_t cur_ms = now_wall_ms();
+    if (cur_ms < file_ms) return true;
+    return (cur_ms - file_ms) < (uint64_t)silence_ms;
+}
+
+static bool same_state(const WazeParseResult& a, const WazeParseResult& b) {
+    if (a.mode != b.mode) return false;
+    if (a.arrow != b.arrow) return false;
+    if (a.has_then != b.has_then) return false;
+    if (a.then_arrow != b.then_arrow) return false;
+    if (a.lane_count != b.lane_count) return false;
+    for (int i = 0; i < a.lane_count; ++i) {
+        if (a.lanes[i].shape != b.lanes[i].shape) return false;
+        if (a.lanes[i].active != b.lanes[i].active) return false;
+    }
+    return true;
+}
+
+static bool is_nav_active(const WazeParseResult& r) {
+    return (r.mode == WAZE_MODE_FULLSCREEN || r.mode == WAZE_MODE_DASH_ROUTE) &&
+           r.arrow != WAZE_ARROW_NONE && r.arrow != WAZE_ARROW_UNKNOWN;
+}
+
+static void fill_packet(WazeHudPacket& pkt, const WazeParseResult& r, bool clear, uint32_t seq, uint64_t ts_ms) {
+    memset(&pkt, 0, sizeof(pkt));
+    pkt.magic = WAZE_FB_MAGIC;
+    pkt.version = WAZE_FB_VERSION;
+    pkt.clear = clear ? 1 : 0;
+    pkt.mode = r.mode;
+    pkt.theme_night = r.theme_night;
+    pkt.arrow = clear ? WAZE_ARROW_NONE : r.arrow;
+    pkt.mazda_icon = clear ? waze_hud_icon::BLANK : waze_arrow_to_mazda_icon(r.arrow);
+    pkt.angle_deg10 = (int16_t)(r.angle_deg * 10.0f);
+    pkt.has_then = clear ? 0 : r.has_then;
+    pkt.then_arrow = clear ? WAZE_ARROW_NONE : r.then_arrow;
+    pkt.then_icon = clear ? waze_hud_icon::BLANK : waze_arrow_to_mazda_icon(r.then_arrow);
+    pkt.lane_count = clear ? 0 : r.lane_count;
+    for (int i = 0; i < pkt.lane_count && i < WAZE_FB_MAX_LANES; ++i) {
+        pkt.lane_shape[i] = r.lanes[i].shape;
+        pkt.lane_active[i] = r.lanes[i].active;
+    }
+    pkt.roundabout_exit = clear ? 0 : r.roundabout_exit;
+    pkt.dist_unit = clear ? 0 : r.dist_unit;
+    pkt.dist_dec = clear ? 0 : r.dist_dec;
+    if (!clear) strncpy(pkt.dist_str, r.dist_str, sizeof(pkt.dist_str) - 1);
+    pkt.seq = seq;
+    pkt.ts_ms = ts_ms;
+}
+
+static int send_packet(int sock_fd, const struct sockaddr_un& addr, const WazeHudPacket& pkt) {
+    if (sock_fd < 0) return -1;
+    ssize_t n = sendto(sock_fd, &pkt, sizeof(pkt), MSG_DONTWAIT,
+                       (const struct sockaddr*)&addr, sizeof(addr));
+    if (n < 0 && (errno == ENOENT || errno == ECONNREFUSED || errno == EAGAIN || errno == EWOULDBLOCK)) {
+        return 0; // Receiver not listening yet; silently ignore
+    }
+    return (n == (ssize_t)sizeof(pkt)) ? 1 : -1;
+}
+
+static void print_tsv_line(const char* name, const WazeParseResult& r) {
+    char lanes_buf[64];
+    lanes_buf[0] = '\0';
+    int off = 0;
+    for (int i = 0; i < r.lane_count; ++i) {
+        char c = '?';
+        switch (r.lanes[i].shape) {
+        case WAZE_LANE_STRAIGHT: c = 'S'; break;
+        case WAZE_LANE_LEFT:     c = 'L'; break;
+        case WAZE_LANE_RIGHT:    c = 'R'; break;
+        case WAZE_LANE_FORK:     c = 'F'; break;
+        default: break;
+        }
+        off += snprintf(lanes_buf + off, sizeof(lanes_buf) - off, "%s%s%c",
+                        i ? "," : "", r.lanes[i].active ? "*" : "", c);
+    }
+    printf("%s\t%s\t%s\t%.1f\t%d\t%s\t%s\t%s\t%u\n",
+           name,
+           waze_mode_name(r.mode),
+           waze_arrow_name(r.arrow),
+           r.angle_deg,
+           r.has_then,
+           r.has_then ? waze_arrow_name(r.then_arrow) : "",
+           lanes_buf,
+           r.dist_str,
+           (unsigned)r.roundabout_exit);
+}
+
+static bool load_raw_y(const char* path, uint8_t* y_buf) {
+    FILE* fp = fopen(path, "rb");
+    if (!fp) return false;
+    size_t want = (size_t)WazeFbParser::W * WazeFbParser::H;
+    size_t got = fread(y_buf, 1, want, fp);
+    fclose(fp);
+    return got == want;
+}
+
+#ifdef __linux__
+static bool read_fb1_luma(int fb_fd, uint8_t* uyvy_row, uint8_t* y_buf) {
+    struct fb_var_screeninfo vinfo;
+    struct fb_fix_screeninfo finfo;
+    if (ioctl(fb_fd, FBIOGET_VSCREENINFO, &vinfo) != 0) return false;
+    if (ioctl(fb_fd, FBIOGET_FSCREENINFO, &finfo) != 0) return false;
+    if (vinfo.xres < (uint32_t)WazeFbParser::W || vinfo.yres < (uint32_t)WazeFbParser::H) return false;
+
+    off_t base = (off_t)vinfo.yoffset * (off_t)finfo.line_length;
+    if (lseek(fb_fd, base, SEEK_SET) < 0) return false;
+
+    const size_t row_bytes = (size_t)WazeFbParser::W * 2;
+    for (int r = 0; r < WazeFbParser::H; ++r) {
+        size_t need = row_bytes;
+        uint8_t* dst = uyvy_row;
+        while (need > 0) {
+            ssize_t n = read(fb_fd, dst, need);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR) continue;
+                return false;
+            }
+            dst += n;
+            need -= (size_t)n;
+        }
+        // Skip padding if line_length > 1600
+        if (finfo.line_length > row_bytes) {
+            lseek(fb_fd, (off_t)(finfo.line_length - row_bytes), SEEK_CUR);
+        }
+        // UYVY422: byte 0=U, 1=Y0, 2=V, 3=Y1 -> Y is at odd offsets (2*c + 1)
+        uint8_t* y_dst = y_buf + r * WazeFbParser::W;
+        for (int c = 0; c < WazeFbParser::W; ++c) {
+            y_dst[c] = uyvy_row[c * 2 + 1];
+        }
+    }
+    return true;
+}
+#endif
+
+static void usage(const char* prog) {
+    fprintf(stderr,
+            "Usage: %s [options]\n"
+            "  --fb <path>              framebuffer device (default: /dev/fb1)\n"
+            "  --sock <path>            Unix datagram socket (default: %s)\n"
+            "  --iap2-ts <path>         native iAP2 activity timestamp file (default: %s)\n"
+            "  --poll-ms <N>            poll interval in ms (default: %d)\n"
+            "  --confirm <N>            consecutive matching reads (default: %d)\n"
+            "  --hold-ms <N>            hold timeout before CLEAR in ms (default: %d)\n"
+            "  --iap2-silence-ms <N>    resume delay after iAP2 stops in ms (default: %d)\n"
+            "  --verbose                print state transitions to stdout\n"
+            "  --raw-y <file.y>         host test: parse one 800x480 Y file\n"
+            "  --batch-y <dir>          host test: parse all *.y files in dir\n",
+            prog, WAZE_FB_SOCK_PATH, WAZE_FB_IAP2_TS_PATH,
+            WAZE_FB_DEFAULT_POLL_MS, WAZE_FB_DEFAULT_CONFIRM_FRAMES,
+            WAZE_FB_DEFAULT_HOLD_MS, WAZE_FB_DEFAULT_IAP2_SILENCE_MS);
+}
+
+int main(int argc, char** argv) {
+    const char* fb_path = "/dev/fb1";
+    const char* sock_path = WAZE_FB_SOCK_PATH;
+    const char* iap2_ts_path = WAZE_FB_IAP2_TS_PATH;
+    const char* raw_y_path = NULL;
+    const char* batch_y_dir = NULL;
+    int poll_ms = WAZE_FB_DEFAULT_POLL_MS;
+    int confirm_n = WAZE_FB_DEFAULT_CONFIRM_FRAMES;
+    int hold_ms = WAZE_FB_DEFAULT_HOLD_MS;
+    int iap2_silence_ms = WAZE_FB_DEFAULT_IAP2_SILENCE_MS;
+    bool verbose = false;
+
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "--fb") && i + 1 < argc) fb_path = argv[++i];
+        else if (!strcmp(argv[i], "--sock") && i + 1 < argc) sock_path = argv[++i];
+        else if (!strcmp(argv[i], "--iap2-ts") && i + 1 < argc) iap2_ts_path = argv[++i];
+        else if (!strcmp(argv[i], "--poll-ms") && i + 1 < argc) poll_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--confirm") && i + 1 < argc) confirm_n = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--hold-ms") && i + 1 < argc) hold_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--iap2-silence-ms") && i + 1 < argc) iap2_silence_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--raw-y") && i + 1 < argc) raw_y_path = argv[++i];
+        else if (!strcmp(argv[i], "--batch-y") && i + 1 < argc) batch_y_dir = argv[++i];
+        else if (!strcmp(argv[i], "--verbose")) verbose = true;
+        else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) { usage(argv[0]); return 0; }
+        else { fprintf(stderr, "Unknown option: %s\n", argv[i]); usage(argv[0]); return 2; }
+    }
+
+    if (poll_ms < 50) poll_ms = 50;
+    if (confirm_n < 1) confirm_n = 1;
+    if (hold_ms < 200) hold_ms = 200;
+    if (iap2_silence_ms < 200) iap2_silence_ms = 200;
+
+    std::vector<uint8_t> y_buf((size_t)WazeFbParser::W * WazeFbParser::H, 0);
+
+    // Host test: single raw Y file
+    if (raw_y_path) {
+        if (!load_raw_y(raw_y_path, &y_buf[0])) {
+            fprintf(stderr, "Failed to read 800x480 Y file: %s\n", raw_y_path);
+            return 1;
+        }
+        WazeParseResult r = WazeFbParser::analyze(&y_buf[0]);
+        print_tsv_line(raw_y_path, r);
+        return 0;
+    }
+
+    // Host test: directory of raw Y files
+    if (batch_y_dir) {
+        DIR* d = opendir(batch_y_dir);
+        if (!d) { perror("opendir"); return 1; }
+        std::vector<std::string> files;
+        struct dirent* ent;
+        while ((ent = readdir(d)) != NULL) {
+            std::string n = ent->d_name;
+            if (n.size() > 2 && n.substr(n.size() - 2) == ".y") {
+                files.push_back(n);
+            }
+        }
+        closedir(d);
+        std::sort(files.begin(), files.end());
+        for (size_t i = 0; i < files.size(); ++i) {
+            std::string full = std::string(batch_y_dir) + "/" + files[i];
+            if (load_raw_y(full.c_str(), &y_buf[0])) {
+                WazeParseResult r = WazeFbParser::analyze(&y_buf[0]);
+                print_tsv_line(files[i].c_str(), r);
+            }
+        }
+        return 0;
+    }
+
+#ifndef __linux__
+    fprintf(stderr, "Live /dev/fb1 mode is Linux-only. Use --raw-y or --batch-y on host.\n");
+    return 1;
+#else
+    signal(SIGINT, handle_sig);
+    signal(SIGTERM, handle_sig);
+
+    int sock_fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
+
+    int fb_fd = open(fb_path, O_RDONLY);
+    if (fb_fd < 0) {
+        fprintf(stderr, "open(%s) failed: %s\n", fb_path, strerror(errno));
+        return 1;
+    }
+
+    std::vector<uint8_t> uyvy_row((size_t)WazeFbParser::W * 2, 0);
+    WazeParseResult last_raw;
+    WazeParseResult active_state;
+    int match_streak = 0;
+    bool hud_showing = false;
+    uint64_t last_nav_ms = 0;
+    uint32_t seq = 0;
+
+    if (verbose) {
+        fprintf(stderr, "waze-fb-daemon start: fb=%s sock=%s poll=%dms confirm=%d hold=%dms iap2_silence=%dms\n",
+                fb_path, sock_path, poll_ms, confirm_n, hold_ms, iap2_silence_ms);
+    }
+
+    while (!g_stop) {
+        uint64_t t_ms = now_mono_ms();
+
+        // Instant yield to native iAP2 navigation
+        if (is_iap2_active(iap2_ts_path, iap2_silence_ms)) {
+            if (hud_showing) {
+                WazeHudPacket pkt;
+                fill_packet(pkt, active_state, true, ++seq, t_ms);
+                send_packet(sock_fd, addr, pkt);
+                hud_showing = false;
+                if (verbose) fprintf(stderr, "[%llu] CLEAR (native iAP2 active)\n", (unsigned long long)t_ms);
+            }
+            match_streak = 0;
+            usleep((useconds_t)poll_ms * 1000);
+            continue;
+        }
+
+        if (read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0])) {
+            WazeParseResult cur = WazeFbParser::analyze(&y_buf[0]);
+            if (is_nav_active(cur)) {
+                last_nav_ms = t_ms;
+                if (same_state(cur, last_raw)) {
+                    ++match_streak;
+                } else {
+                    last_raw = cur;
+                    match_streak = 1;
+                }
+                if (match_streak >= confirm_n) {
+                    if (!hud_showing || !same_state(cur, active_state)) {
+                        active_state = cur;
+                        hud_showing = true;
+                        WazeHudPacket pkt;
+                        fill_packet(pkt, active_state, false, ++seq, t_ms);
+                        send_packet(sock_fd, addr, pkt);
+                        if (verbose) {
+                            fprintf(stderr, "[%llu] PUSH seq=%u ", (unsigned long long)t_ms, seq);
+                            print_tsv_line("fb1", active_state);
+                            fflush(stdout);
+                        }
+                    }
+                }
+            } else {
+                match_streak = 0;
+                if (hud_showing && (t_ms - last_nav_ms) >= (uint64_t)hold_ms) {
+                    WazeHudPacket pkt;
+                    fill_packet(pkt, active_state, true, ++seq, t_ms);
+                    send_packet(sock_fd, addr, pkt);
+                    hud_showing = false;
+                    if (verbose) fprintf(stderr, "[%llu] CLEAR (hold expired)\n", (unsigned long long)t_ms);
+                }
+            }
+        }
+
+        usleep((useconds_t)poll_ms * 1000);
+    }
+
+    if (hud_showing) {
+        WazeHudPacket pkt;
+        fill_packet(pkt, active_state, true, ++seq, now_mono_ms());
+        send_packet(sock_fd, addr, pkt);
+    }
+    close(fb_fd);
+    if (sock_fd >= 0) close(sock_fd);
+    return 0;
+#endif
+}
