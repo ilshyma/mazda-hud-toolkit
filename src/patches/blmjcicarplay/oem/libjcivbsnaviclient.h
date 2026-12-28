@@ -64,4 +64,10 @@ int VBS_NAVI_TMC_SetHUD_Display_Msg2(void *conn, VbsNaviHudMsg2 *msg2,
                                      void *unused, void *cb, void *user);
 int VBS_NAVI_GetHUDStatus(void *conn, void *cb, void *user);
 
+// Recommended-lane setter, wire signature ((ay)). Takes POINTERS to the
+// data pointer and to the element count. `*lanes` points at `*count` bytes;
+// the HUD consumes 8, one per lane slot, left->right; 0x00 hides a slot.
+int VBS_NAVI_SetRecommLaneReq(void *conn, const uint8_t *const *lanes,
+                              const uint32_t *count, void *cb, void *user);
+
 #endif  // LIBPATCH_BLMJCICARPLAY_LIBJCIVBSNAVICLIENT_H

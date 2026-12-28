@@ -340,6 +340,7 @@ struct NaviSnapshot {
     int32_t  distance_dec;       // value * 10 (one decimal place)
     uint8_t  distance_unit;      // ALREADY mapped to Mazda enum
     int32_t  time_until;         // seconds — ETA to next maneuver
+    uint8_t  lanes[8];           // OEM lane glyphs (TABLE_B), 0x00 = empty
 };
 
 NaviSnapshot            g_snapshot   = {};
@@ -623,6 +624,19 @@ bool send_one(const NaviSnapshot &cur,
                 static_cast<unsigned>(disp.displaySpeedLimit),
                 road.c_str());
     }
+
+    bool lanes_changed = (std::memcmp(cur.lanes, prev.lanes, 8) != 0);
+    if (lanes_changed || force) {
+        const uint8_t *p = cur.lanes;
+        uint32_t cnt = 8;
+        int rc = VBS_NAVI_SetRecommLaneReq(g_conn, &p, &cnt, nullptr, nullptr);
+        if (rc != 0) { LOGE("hud_send: SetRecommLaneReq failed rc=%d", rc); }
+        else {
+            LOGV("hud_send: SetRecommLaneReq [%u %u %u %u %u %u %u %u]",
+                 p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+        }
+    }
+
     return true;
 }
 
@@ -651,7 +665,12 @@ bool send_clear(uint8_t &sync_bit)
     rc = VBS_NAVI_TMC_SetHUD_Display_Msg2(g_conn, &msg2, nullptr, nullptr, nullptr);
     if (rc != 0) { LOGE("hud_send: clear Msg2 failed rc=%d", rc); return false; }
 
-    LOGD("hud_send: HUD cleared (blank maneuver + street)");
+    const uint8_t zero_lanes[8] = {};
+    const uint8_t *lp = zero_lanes;
+    uint32_t lcnt = 8;
+    VBS_NAVI_SetRecommLaneReq(g_conn, &lp, &lcnt, nullptr, nullptr);
+
+    LOGD("hud_send: HUD cleared (blank maneuver + street + lanes)");
     return true;
 }
 
@@ -1199,5 +1218,12 @@ void hud_on_distance(int32_t  /*distance_meters*/,
     g_snapshot.time_until    = time_until_seconds;
     g_last_nav.store((long)std::time(nullptr), std::memory_order_relaxed);  // [NAV-END]
     g_have_distance.store(true, std::memory_order_relaxed);
+    seqlock_end();
+}
+
+void hud_on_lanes(const uint8_t lanes[8])
+{
+    seqlock_begin();
+    std::memcpy(g_snapshot.lanes, lanes, 8);
     seqlock_end();
 }

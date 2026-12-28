@@ -47,6 +47,9 @@ void hud_on_next_turn(const char *road_name,
                       int32_t     turn_angle,
                       int32_t     turn_number);
 
+// Lane guidance: 8 OEM glyph bytes (TABLE_B), 0x00 = empty slot.
+void hud_on_lanes(const uint8_t lanes[8]);
+
 // 0x502 NAVDistanceMessage.
 //   distance_meters  - raw meters (proto `distance`)
 //   time_until_seconds - ETA seconds (proto `time_until`)

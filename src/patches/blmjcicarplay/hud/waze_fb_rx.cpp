@@ -8,6 +8,7 @@
 #include "hud_send.h"
 #include "../patch.h"
 #include "../../waze_fb_daemon/waze_fb_ipc.h"
+#include "../../blmjciaapa/hud/hud_lane.h"
 
 #include <atomic>
 #include <cstdio>
@@ -68,6 +69,30 @@ static bool map_waze_arrow_to_proto(uint8_t waze_arrow,
         turn_event = 19; turn_side = 3; return true;
     default:
         return false;
+    }
+}
+
+static void map_waze_lanes(const WazeHudPacket& pkt, uint8_t out[8])
+{
+    std::memset(out, 0, 8);
+    uint8_t cnt = pkt.lane_count;
+    if (cnt > WAZE_FB_MAX_LANES) cnt = WAZE_FB_MAX_LANES;
+    if (cnt > 8) cnt = 8;
+    for (uint8_t i = 0; i < cnt; ++i) {
+        OemLaneCode code = OEM_LANE_NONE;
+        switch (pkt.lane_shape[i]) {
+        case WAZE_LANE_STRAIGHT:
+            code = pkt.lane_active[i] ? OEM_LANE_STRAIGHT : OEM_LANE_NR_STRAIGHT; break;
+        case WAZE_LANE_LEFT:
+            code = pkt.lane_active[i] ? OEM_LANE_LEFT : OEM_LANE_NR_LEFT; break;
+        case WAZE_LANE_RIGHT:
+            code = pkt.lane_active[i] ? OEM_LANE_RIGHT : OEM_LANE_NR_RIGHT; break;
+        case WAZE_LANE_FORK:
+            code = pkt.lane_active[i] ? OEM_LANE_COMBO_FORK : OEM_LANE_NR_COMBO_FORK; break;
+        default:
+            break;
+        }
+        out[i] = oem_lane_glyph(code, OEM_LANE_TABLE_B);
     }
 }
 
@@ -150,6 +175,9 @@ static void* rx_main(void*)
         }
         hud_on_next_turn(road_label, turn_side, turn_event, turn_angle,
                          (int32_t)pkt.roundabout_exit);
+        uint8_t oem_lanes[8];
+        map_waze_lanes(pkt, oem_lanes);
+        hud_on_lanes(oem_lanes);
         waze_owning = true;
         LOGV("waze_fb_rx: PUSH seq=%u icon=%u dist=%s exit=%u",
              (unsigned)pkt.seq, (unsigned)pkt.mazda_icon,

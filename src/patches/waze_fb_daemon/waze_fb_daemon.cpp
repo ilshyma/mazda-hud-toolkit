@@ -66,9 +66,10 @@ static bool is_iap2_active(const char* ts_path, int silence_ms) {
     return (cur_ms - file_ms) < (uint64_t)silence_ms;
 }
 
-static bool same_state(const WazeParseResult& a, const WazeParseResult& b) {
+static bool same_maneuver(const WazeParseResult& a, const WazeParseResult& b) {
     if (a.mode != b.mode) return false;
     if (a.arrow != b.arrow) return false;
+    if (a.roundabout_exit != b.roundabout_exit) return false;
     if (a.has_then != b.has_then) return false;
     if (a.then_arrow != b.then_arrow) return false;
     if (a.lane_count != b.lane_count) return false;
@@ -77,6 +78,14 @@ static bool same_state(const WazeParseResult& a, const WazeParseResult& b) {
         if (a.lanes[i].active != b.lanes[i].active) return false;
     }
     return true;
+}
+
+static bool same_distance(const WazeParseResult& a, const WazeParseResult& b) {
+    return a.dist_unit == b.dist_unit && a.dist_dec == b.dist_dec;
+}
+
+static bool has_valid_distance(const WazeParseResult& r) {
+    return (r.dist_unit == 1 || r.dist_unit == 3) && r.dist_dec > 0;
 }
 
 static bool is_nav_active(const WazeParseResult& r) {
@@ -335,21 +344,26 @@ int main(int argc, char** argv) {
             WazeParseResult cur = WazeFbParser::analyze(&y_buf[0]);
             if (is_nav_active(cur)) {
                 last_nav_ms = t_ms;
-                if (same_state(cur, last_raw)) {
+                if (same_maneuver(cur, last_raw)) {
                     ++match_streak;
                 } else {
                     last_raw = cur;
                     match_streak = 1;
                 }
                 if (match_streak >= confirm_n) {
-                    if (!hud_showing || !same_state(cur, active_state)) {
+                    bool man_changed = !hud_showing || !same_maneuver(cur, active_state);
+                    bool dist_changed = hud_showing && has_valid_distance(cur) && !same_distance(cur, active_state);
+                    if (man_changed || dist_changed) {
                         active_state = cur;
                         hud_showing = true;
                         WazeHudPacket pkt;
                         fill_packet(pkt, active_state, false, ++seq, t_ms);
                         send_packet(sock_fd, addr, pkt);
                         if (verbose) {
-                            fprintf(stderr, "[%llu] PUSH seq=%u ", (unsigned long long)t_ms, seq);
+                            fprintf(stderr, "[%llu] PUSH(%s) seq=%u ",
+                                    (unsigned long long)t_ms,
+                                    man_changed ? "MAN" : "DIST",
+                                    seq);
                             print_tsv_line("fb1", active_state);
                             fflush(stdout);
                         }
