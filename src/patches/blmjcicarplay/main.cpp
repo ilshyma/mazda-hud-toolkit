@@ -19,6 +19,7 @@
 #include "patch.h"
 #include "common/hud_config.h"
 #include "common/cmu_config.h"
+#include "hud/waze_fb_rx.h"
 
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -163,6 +164,7 @@ static void on_load(void)
     g_logf = std::fopen("/tmp/carplay_bridge.log", "a");
     if (g_logf) std::setvbuf(g_logf, nullptr, _IOLBF, 0);
     install_fatal_handler();
+    waze_fb_rx_start();
     LOGD("=== loaded into jciCARPLAY launcher pid=%d ppid=%d (CarPlay->HUD bridge, FW 74.00.324) ===",
          (int)getpid(), (int)getppid());
 }

@@ -98,21 +98,34 @@ static void map_waze_lanes(const WazeHudPacket& pkt, uint8_t out[8])
 
 static void* rx_main(void*)
 {
-    unlink(WAZE_FB_SOCK_PATH);
-    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (fd < 0) {
-        LOGE("waze_fb_rx: socket() failed: %s", strerror(errno));
-        return nullptr;
+    int fd = -1;
+    for (int attempt = 0; !g_rx_stop.load(std::memory_order_relaxed); ++attempt) {
+        unlink(WAZE_FB_SOCK_PATH);
+        fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (fd < 0) {
+            LOGE("waze_fb_rx: socket() failed (attempt %d): %s", attempt, strerror(errno));
+            sleep(1);
+            continue;
+        }
+
+        struct sockaddr_un addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        strncpy(addr.sun_path, WAZE_FB_SOCK_PATH, sizeof(addr.sun_path) - 1);
+
+        if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0) {
+            LOGE("waze_fb_rx: bind(%s) failed (attempt %d): %s",
+                 WAZE_FB_SOCK_PATH, attempt, strerror(errno));
+            close(fd);
+            fd = -1;
+            sleep(1);
+            continue;
+        }
+        break;
     }
-
-    struct sockaddr_un addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, WAZE_FB_SOCK_PATH, sizeof(addr.sun_path) - 1);
-
-    if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) != 0) {
-        LOGE("waze_fb_rx: bind(%s) failed: %s", WAZE_FB_SOCK_PATH, strerror(errno));
-        close(fd);
+    if (fd < 0 || g_rx_stop.load(std::memory_order_relaxed)) {
+        if (fd >= 0) close(fd);
+        g_rx_up = false;
         return nullptr;
     }
     chmod(WAZE_FB_SOCK_PATH, 0666);
@@ -122,10 +135,11 @@ static void* rx_main(void*)
     tv.tv_usec = 250 * 1000; // 250 ms recv timeout for responsive shutdown
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
-    LOGD("waze_fb_rx: listening on %s (iAP2 silence >= %dms)",
+    LOGE("waze_fb_rx: listening on %s (iAP2 silence >= %dms)",
          WAZE_FB_SOCK_PATH, WAZE_FB_DEFAULT_IAP2_SILENCE_MS);
 
     bool waze_owning = false;
+    bool hud_sender_up = false;
     while (!g_rx_stop.load(std::memory_order_relaxed)) {
         WazeHudPacket pkt;
         ssize_t n = recv(fd, &pkt, sizeof(pkt), 0);
@@ -144,6 +158,12 @@ static void* rx_main(void*)
         if (last_iap2 > 0 && (cur - last_iap2) < WAZE_FB_DEFAULT_IAP2_SILENCE_MS) {
             waze_owning = false;
             continue;
+        }
+
+        if (!hud_sender_up && !pkt.clear) {
+            hud_send_start();
+            hud_sender_up = true;
+            LOGE("waze_fb_rx: first Waze packet -> hud_send_start()");
         }
 
         if (pkt.clear) {
@@ -186,7 +206,8 @@ static void* rx_main(void*)
 
     close(fd);
     unlink(WAZE_FB_SOCK_PATH);
-    LOGD("waze_fb_rx: stopped");
+    g_rx_up = false;
+    LOGE("waze_fb_rx: stopped");
     return nullptr;
 }
 

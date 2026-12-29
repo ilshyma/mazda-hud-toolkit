@@ -1079,7 +1079,10 @@ inline void seqlock_end()   { g_seq.fetch_add(1, std::memory_order_acq_rel);
 
 void hud_send_start(void)
 {
+    static pthread_mutex_t start_mu = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&start_mu);
     if (g_sender_thread_up) {
+        pthread_mutex_unlock(&start_mu);
         LOGD("hud_send_start: already running");
         return;
     }
@@ -1102,9 +1105,11 @@ void hud_send_start(void)
 
     if (pthread_create(&g_sender_thread, nullptr, sender_main, nullptr) != 0) {
         LOGC("hud_send_start: failed to spawn sender thread");
+        pthread_mutex_unlock(&start_mu);
         return;
     }
     g_sender_thread_up = true;
+    pthread_mutex_unlock(&start_mu);
     waze_fb_rx_start();
     LOGD("hud_send_start: sender thread spawned (OEM D-Bus setup deferred to thread)");
 }
