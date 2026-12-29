@@ -13,6 +13,7 @@
 #define WAZE_FB_DEFAULT_CONFIRM_FRAMES  2     // ~0.3-0.6 s debounce
 #define WAZE_FB_DEFAULT_HOLD_MS         1200  // 1.2 s hold on card loss
 #define WAZE_FB_DEFAULT_IAP2_SILENCE_MS 2000  // yield immediately; resume after 2.0 s silence
+#define WAZE_FB_DEFAULT_STALE_MS        3000  // frozen-frame timeout: CLEAR after 3.0 s of identical reads
 
 #define WAZE_FB_MAX_LANES 6
 #define WAZE_FB_MAGIC     0x575A4642u // "WZFB"

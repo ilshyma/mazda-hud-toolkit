@@ -214,12 +214,14 @@ static void usage(const char* prog) {
             "  --confirm <N>            consecutive matching reads (default: %d)\n"
             "  --hold-ms <N>            hold timeout before CLEAR in ms (default: %d)\n"
             "  --iap2-silence-ms <N>    resume delay after iAP2 stops in ms (default: %d)\n"
+            "  --stale-ms <N>           frozen-frame timeout before CLEAR in ms (default: %d)\n"
             "  --verbose                print state transitions to stdout\n"
             "  --raw-y <file.y>         host test: parse one 800x480 Y file\n"
             "  --batch-y <dir>          host test: parse all *.y files in dir\n",
             prog, WAZE_FB_SOCK_PATH, WAZE_FB_IAP2_TS_PATH,
             WAZE_FB_DEFAULT_POLL_MS, WAZE_FB_DEFAULT_CONFIRM_FRAMES,
-            WAZE_FB_DEFAULT_HOLD_MS, WAZE_FB_DEFAULT_IAP2_SILENCE_MS);
+            WAZE_FB_DEFAULT_HOLD_MS, WAZE_FB_DEFAULT_IAP2_SILENCE_MS,
+            WAZE_FB_DEFAULT_STALE_MS);
 }
 
 int main(int argc, char** argv) {
@@ -232,6 +234,7 @@ int main(int argc, char** argv) {
     int confirm_n = WAZE_FB_DEFAULT_CONFIRM_FRAMES;
     int hold_ms = WAZE_FB_DEFAULT_HOLD_MS;
     int iap2_silence_ms = WAZE_FB_DEFAULT_IAP2_SILENCE_MS;
+    int stale_ms = WAZE_FB_DEFAULT_STALE_MS;
     bool verbose = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -242,6 +245,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--confirm") && i + 1 < argc) confirm_n = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--hold-ms") && i + 1 < argc) hold_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--iap2-silence-ms") && i + 1 < argc) iap2_silence_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--stale-ms") && i + 1 < argc) stale_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--raw-y") && i + 1 < argc) raw_y_path = argv[++i];
         else if (!strcmp(argv[i], "--batch-y") && i + 1 < argc) batch_y_dir = argv[++i];
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
@@ -253,6 +257,7 @@ int main(int argc, char** argv) {
     if (confirm_n < 1) confirm_n = 1;
     if (hold_ms < 200) hold_ms = 200;
     if (iap2_silence_ms < 200) iap2_silence_ms = 200;
+    if (stale_ms < 500) stale_ms = 500;
 
     std::vector<uint8_t> y_buf((size_t)WazeFbParser::W * WazeFbParser::H, 0);
 
@@ -311,6 +316,11 @@ int main(int argc, char** argv) {
     }
 
     std::vector<uint8_t> uyvy_row((size_t)WazeFbParser::W * 2, 0);
+    const size_t y_size = (size_t)WazeFbParser::W * WazeFbParser::H;
+    std::vector<uint8_t> prev_y(y_size, 0);
+    bool prev_y_valid = false;
+    uint64_t last_frame_change_ms = 0;
+
     WazeParseResult last_raw;
     WazeParseResult active_state;
     int match_streak = 0;
@@ -319,8 +329,8 @@ int main(int argc, char** argv) {
     uint32_t seq = 0;
 
     if (verbose) {
-        fprintf(stderr, "waze-fb-daemon start: fb=%s sock=%s poll=%dms confirm=%d hold=%dms iap2_silence=%dms\n",
-                fb_path, sock_path, poll_ms, confirm_n, hold_ms, iap2_silence_ms);
+        fprintf(stderr, "waze-fb-daemon start: fb=%s sock=%s poll=%dms confirm=%d hold=%dms stale=%dms iap2_silence=%dms\n",
+                fb_path, sock_path, poll_ms, confirm_n, hold_ms, stale_ms, iap2_silence_ms);
     }
 
     while (!g_stop) {
@@ -341,8 +351,18 @@ int main(int argc, char** argv) {
         }
 
         if (read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0])) {
+            bool frame_changed = !prev_y_valid ||
+                (memcmp(&y_buf[0], &prev_y[0], y_size) != 0);
+            if (frame_changed) {
+                last_frame_change_ms = t_ms;
+                memcpy(&prev_y[0], &y_buf[0], y_size);
+                prev_y_valid = true;
+            }
+            bool frame_stale = prev_y_valid &&
+                (t_ms - last_frame_change_ms) >= (uint64_t)stale_ms;
+
             WazeParseResult cur = WazeFbParser::analyze(&y_buf[0]);
-            if (is_nav_active(cur)) {
+            if (is_nav_active(cur) && !frame_stale) {
                 last_nav_ms = t_ms;
                 if (same_maneuver(cur, last_raw)) {
                     ++match_streak;
@@ -376,7 +396,8 @@ int main(int argc, char** argv) {
                     fill_packet(pkt, active_state, true, ++seq, t_ms);
                     send_packet(sock_fd, addr, pkt);
                     hud_showing = false;
-                    if (verbose) fprintf(stderr, "[%llu] CLEAR (hold expired)\n", (unsigned long long)t_ms);
+                    if (verbose) fprintf(stderr, "[%llu] CLEAR (%s)\n", (unsigned long long)t_ms,
+                                         frame_stale ? "frame frozen" : "hold expired");
                 }
             }
         }
