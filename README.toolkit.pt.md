@@ -34,7 +34,7 @@ mazda-hud-toolkit/
 ├── toolkit.bat             # menu Windows (precisa OpenSSH integrado)
 ├── id_rsa_cmu              # gerada pela opção B no primeiro uso (NÃO vem incluída)
 ├── files/
-│   ├── libpatch-blmjcicarplay.so         # PURE KidMixer .so (md5 0ce29da4…)
+│   ├── libpatch-blmjcicarplay-pure.so    # PURE KidMixer .so (md5 0ce29da4…)
 │   ├── libpatch-blmjcicarplay-splim.so   # meu .so patched — correção km/h + guard read_splim (md5 faf82efb…)
 │   ├── install.sh                        # instalador original KidMixer
 │   ├── uninstall.sh                      # desinstalador original

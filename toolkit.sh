@@ -37,7 +37,7 @@ fi
 #  Payloads in ./files:
 #    install.sh                        — KidMixer's own installer (LD_PRELOAD, NaviSupported=TRUE)
 #    uninstall.sh                      — KidMixer's own uninstaller
-#    libpatch-blmjcicarplay.so         — PURE KidMixer .so (27231 B, md5 0ce29da4…)
+#    libpatch-blmjcicarplay-pure.so    — PURE KidMixer .so (27231 B, md5 0ce29da4…)
 #    libpatch-blmjcicarplay-splim.so   — v16 mod .so (30699 B, md5 faf82efb…)
 #                                         (patched read_splim rejects future-ts stale files)
 #    libpatch-blmjcicarplay-splim-legacy.so — pre-v16 mod .so (md5 c8800f0e…), fallback
@@ -522,7 +522,7 @@ push_verify() {
 kidmixer_base_install() {
   info "copying KidMixer install.sh + pure .so"
   require_local "$FILES/install.sh"                               || return 1
-  require_local "$FILES/libpatch-blmjcicarplay.so" "$MD5_SO_PURE"  || return 1
+  require_local "$FILES/libpatch-blmjcicarplay-pure.so" "$MD5_SO_PURE" || return 1
 
   local attempt=1
   while [ "$attempt" -le 3 ]; do
@@ -532,8 +532,7 @@ kidmixer_base_install() {
     fi
     if $SSH 'mkdir -p /tmp/cp-hud-install' \
       && $SCP "$FILES/install.sh"                $CMU:/tmp/cp-hud-install/ \
-      && $SCP "$FILES/libpatch-blmjcicarplay.so" $CMU:/tmp/cp-hud-install/ \
-      && { [ ! -f "$FILES/libpatch-carplayd.so" ] || $SCP "$FILES/libpatch-carplayd.so" $CMU:/tmp/cp-hud-install/; } \
+      && $SCP "$FILES/libpatch-blmjcicarplay-pure.so" $CMU:/tmp/cp-hud-install/libpatch-blmjcicarplay.so \
       && { [ ! -f "$FILES/VERSION" ] || $SCP "$FILES/VERSION" $CMU:/tmp/cp-hud-install/; } \
       && $SSH 'cd /tmp/cp-hud-install && sh install.sh'; then
       return 0
@@ -1085,7 +1084,7 @@ install_pure() {
   # Force the pure .so to be the live one (in case a prior mod overlay is on disk).
   info "overlaying pure .so (in case a mod .so was on disk)"
   $SSH 'mount -o remount,rw / 2>/dev/null; true'
-  push_verify "$FILES/libpatch-blmjcicarplay.so" \
+  push_verify "$FILES/libpatch-blmjcicarplay-pure.so" \
               "/data_persist/cp-hud-mod/libpatch-blmjcicarplay.so" \
               "$MD5_SO_PURE" \
     || { err "aborted — pure .so did not land correctly"; return 1; }

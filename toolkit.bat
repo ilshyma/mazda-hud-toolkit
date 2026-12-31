@@ -320,9 +320,9 @@ exit /b 1
 :: ===========================================================================
 :kidmixer_base
 if not exist "%FILES%\install.sh"                (echo %M_ERR%local file missing: install.sh                & exit /b 1)
-if not exist "%FILES%\libpatch-blmjcicarplay.so" (echo %M_ERR%local file missing: libpatch-blmjcicarplay.so & exit /b 1)
-call :md5_local "%FILES%\libpatch-blmjcicarplay.so"
-if /I not "!LMD5!"=="%MD5_SO_PURE%" (echo %M_ERR%libpatch-blmjcicarplay.so md5 mismatch: got !LMD5!, want %MD5_SO_PURE% -- re-download the toolkit & exit /b 1)
+if not exist "%FILES%\libpatch-blmjcicarplay-pure.so" (echo %M_ERR%local file missing: libpatch-blmjcicarplay-pure.so & exit /b 1)
+call :md5_local "%FILES%\libpatch-blmjcicarplay-pure.so"
+if /I not "!LMD5!"=="%MD5_SO_PURE%" (echo %M_ERR%libpatch-blmjcicarplay-pure.so md5 mismatch: got !LMD5!, want %MD5_SO_PURE% -- re-download the toolkit & exit /b 1)
 echo %M_INFO%copying KidMixer install.sh + pure .so
 set /a KB_TRY=0
 :kidmixer_base_loop
@@ -330,7 +330,7 @@ set /a KB_TRY+=1
 if !KB_TRY! GTR 1 echo     retry !KB_TRY!/3...
 ssh %SSHOPTS% -p %PORT% %CMU% "mkdir -p /tmp/cp-hud-install" && ^
 scp %SSHOPTS% -P %PORT% "%FILES%\install.sh"                %CMU%:/tmp/cp-hud-install/ && ^
-scp %SSHOPTS% -P %PORT% "%FILES%\libpatch-blmjcicarplay.so" %CMU%:/tmp/cp-hud-install/
+scp %SSHOPTS% -P %PORT% "%FILES%\libpatch-blmjcicarplay-pure.so" %CMU%:/tmp/cp-hud-install/libpatch-blmjcicarplay.so
 if errorlevel 1 goto kidmixer_base_fail
 if exist "%FILES%\VERSION" (
   scp %SSHOPTS% -P %PORT% "%FILES%\VERSION" %CMU%:/tmp/cp-hud-install/
@@ -926,7 +926,7 @@ if errorlevel 1 (echo %M_ERR%aborted -- base install failed & exit /b 1)
 
 echo %M_INFO%overlaying pure .so ^(in case a mod .so was on disk^)
 ssh %SSHOPTS% -p %PORT% %CMU% "mount -o remount,rw / 2>/dev/null; true"
-set "PV_SRC=%FILES%\libpatch-blmjcicarplay.so"
+set "PV_SRC=%FILES%\libpatch-blmjcicarplay-pure.so"
 set "PV_DST=/data_persist/cp-hud-mod/libpatch-blmjcicarplay.so"
 set "PV_WANT=%MD5_SO_PURE%"
 call :push_verify
