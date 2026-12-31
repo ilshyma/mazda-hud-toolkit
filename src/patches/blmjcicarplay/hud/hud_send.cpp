@@ -625,13 +625,21 @@ bool send_one(const NaviSnapshot &cur,
              road.c_str(), static_cast<unsigned>(msg2.syncBit));
         int rc = VBS_NAVI_TMC_SetHUD_Display_Msg2(g_conn, &msg2, nullptr, nullptr, nullptr);
         if (rc != 0) { LOGE("hud_send: SetHUD_Display_Msg2 failed rc=%d", rc); return false; }
-        const char *src_tag = (waze_fb_rx_get_owner() == HUD_OWNER_WAZE) ? "CP-waze" : "CP-iap2";
-        HUD_LOG(src_tag, "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
-                static_cast<unsigned>(disp.nextManeuverInfo),
-                static_cast<unsigned>(disp.distanceValue),
-                static_cast<unsigned>(disp.distanceUnit),
-                static_cast<unsigned>(disp.displaySpeedLimit),
-                road.c_str());
+        if (waze_fb_rx_get_owner() == HUD_OWNER_WAZE) {
+            HUD_LOG("CP-waze", "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
+                    static_cast<unsigned>(disp.nextManeuverInfo),
+                    static_cast<unsigned>(disp.distanceValue),
+                    static_cast<unsigned>(disp.distanceUnit),
+                    static_cast<unsigned>(disp.displaySpeedLimit),
+                    road.c_str());
+        } else {
+            HUD_LOG("CP-iap2", "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
+                    static_cast<unsigned>(disp.nextManeuverInfo),
+                    static_cast<unsigned>(disp.distanceValue),
+                    static_cast<unsigned>(disp.distanceUnit),
+                    static_cast<unsigned>(disp.displaySpeedLimit),
+                    road.c_str());
+        }
     }
 
     bool lanes_changed = (std::memcmp(cur.lanes, prev.lanes, 8) != 0);
