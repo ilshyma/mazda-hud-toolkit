@@ -142,7 +142,7 @@ struct BufManeuver {
     char     road[256];
     char     desc[256];   // [#2] maneuver instruction text, used as the strip text when road is empty
 };
-constexpr int kMaxBurst = 48;          // routeGuidManeuverCount peaked ~33; 48 = headroom
+constexpr int kMaxBurst = 256;         // long routes exceed 48 maneuvers; replace-by-idx keeps usage bounded
 BufManeuver g_buf[kMaxBurst];
 int         g_buf_count = 0;
 uint32_t    g_prev_idx  = 0xffffffff;
@@ -333,21 +333,26 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
         uint32_t idx = (n >= kBurstIdxOff + 4)
                      ? (*reinterpret_cast<const uint32_t *>(b + kBurstIdxOff) >> 16) : 0;
 
-        // New burst? (index restarts at 0 or drops). Flush the now-complete previous burst
-        // if a guidance message didn't already (back-to-back bursts), then start fresh.
-        bool burst_start = (idx == 0) || (idx < g_prev_idx);
-        g_prev_idx = idx;
-        // [BUILD-19] New burst (idx reset / drop): just clear the window. Selection is driven by the
-        // guidance maneuverList head, not buf position, so there is nothing to "flush" here. g_last_head is
-        // KEPT so the rebuilt window re-selects the same imminent.
-        if (burst_start) {
+        // A new route/recalc list always starts at idx 0. A re-sent maneuver
+        // whose idx is already buffered updates that slot in place instead of
+        // wiping the entire list.
+        if (idx == 0) {
             g_buf_count = 0;
         }
+        g_prev_idx = idx;
 
         uint32_t mtype     = read_u32(b, n, kManeuverTypeOff);
         // Skip idx0 (heading) and in-list context entries — buffer only displayable turns.
         if (idx == 0 || is_context_type(mtype)) return;
-        if (g_buf_count >= kMaxBurst) return;
+
+        int slot = -1;
+        for (int i = 0; i < g_buf_count; ++i) {
+            if (g_buf[i].idx == idx) { slot = i; break; }
+        }
+        if (slot < 0) {
+            if (g_buf_count >= kMaxBurst) return;
+            slot = g_buf_count++;
+        }
 
         uint32_t validInfo = read_u32(b, n, kValidInfoOff);
         uint32_t driveSide = read_u32(b, n, kDriveSideOff);
@@ -360,7 +365,7 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
 
         Maneuver mv = classify(mtype, junction, jAngle, driveSide);
 
-        BufManeuver &e = g_buf[g_buf_count++];
+        BufManeuver &e = g_buf[slot];
         e.mtype = mtype; e.idx = idx; e.validInfo = validInfo; e.mv = mv;
         strncpy(e.road, road, sizeof(e.road) - 1);
         e.road[sizeof(e.road) - 1] = '\0';

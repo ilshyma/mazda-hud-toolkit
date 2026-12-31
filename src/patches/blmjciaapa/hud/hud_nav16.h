@@ -26,7 +26,7 @@ struct AaLane {
 // Decoded NavigationState (the active/first step — the next maneuver).
 struct AaGuidance {
     bool     have_maneuver;
-    uint32_t maneuver_type;            // NavigationManeuver.NavigationType, 0..42
+    uint32_t maneuver_type;            // NavigationManeuver.NavigationType, 0..50
     int32_t  roundabout_exit_number;   // field 2 — meaningful for ROUNDABOUT_*
     int32_t  roundabout_exit_angle;    // field 3 — degrees; selects the roundabout glyph
     char     road[64];                 // NavigationRoad.name (UTF-8)

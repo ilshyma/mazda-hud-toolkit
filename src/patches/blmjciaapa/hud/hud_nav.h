@@ -34,7 +34,7 @@ enum MazdaIcon : uint8_t {
     HUD_RIGHT               = 3,
     HUD_SLIGHT_LEFT         = 4,
     HUD_SLIGHT_RIGHT        = 5,
-    HUD_UNDER_BRIDGE        = 6,
+    HUD_MOTORWAY            = 6,
     HUD_OFF_RAMP_RIGHT      = 7,
     HUD_DESTINATION         = 8,
     HUD_SHARP_RIGHT         = 9,
@@ -46,15 +46,17 @@ enum MazdaIcon : uint8_t {
     HUD_FORK_LEFT           = 15,
     HUD_MERGE_LEFT          = 16,
     HUD_MERGE_RIGHT         = 17,
-    HUD_EMPTY               = 18,
-    // 19 is empty
+    HUD_FERRY_BOAT          = 18,   // 18/19: HUD draws no glyph and blanks guidance, OEM nav still uses it
+    HUD_FERRY_BOAT_LEAVE    = 19,   // ferry with an arrow off it
     HUD_CROSS_RIGHT         = 20,
     HUD_CROSS_LEFT          = 21,
     HUD_MEDIAN_U_TURN_LEFT  = 22,
     HUD_MEDIAN_U_TURN_RIGHT = 23,
-    HUD_CAR                 = 24,
-    HUD_NO_CAR              = 25,
-    // 26..29 are empty
+    HUD_MOTOR_ROAD          = 24,   // road-for-motor-vehicles sign
+    HUD_MOTOR_ROAD_END      = 25,   // the same sign, crossed out
+    HUD_FERRY_TRAIN         = 26,   // 26/27: HUD draws no glyph and blanks guidance, OEM nav still uses it
+    HUD_FERRY_TRAIN_LEAVE   = 27,   // car on a rail wagon with an arrow off it
+    // 28,29 are empty
     HUD_OFF_RAMP_LEFT       = 30,
     HUD_T_LEFT              = 31,
     HUD_T_RIGHT             = 32,

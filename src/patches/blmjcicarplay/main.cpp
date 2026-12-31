@@ -45,14 +45,26 @@ pid_t gettid_compat(void)
 #endif
 }
 
+const char kOffMarker[] = "/data_persist/oem-aa-mod/off-after-crash.txt";
+int g_off_fd = -1;
+
+void write_crash(const char *p, size_t n)
+{
+    (void)!write(STDERR_FILENO, p, n);
+    if (g_off_fd >= 0) (void)!write(g_off_fd, p, n);
+}
+
 // Fatal-signal diagnostics (SEGV/BUS/ABRT/FPE/ILL). On ARM the unwinder can't
 // pass the kernel sigreturn trampoline, so we print the raw register state +
-// /proc/self/maps and re-raise for a core. Async-signal-safe primitives only.
+// /proc/self/maps and persist kOffMarker so the bridge stays off on subsequent
+// boots until Install is re-run. Async-signal-safe primitives only.
 void fatal_signal_handler(int sig, siginfo_t *info, void *ucontext)
 {
+    if (g_off_fd < 0)
+        g_off_fd = open(kOffMarker, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     static const char hdr[] =
         "\n[libpatch-blmjcicarplay][C] *** fatal signal caught ***\n";
-    (void)!write(STDERR_FILENO, hdr, sizeof(hdr) - 1);
+    write_crash(hdr, sizeof(hdr) - 1);
 
     char buf[256];
     int  m = snprintf(buf, sizeof(buf),
@@ -60,7 +72,7 @@ void fatal_signal_handler(int sig, siginfo_t *info, void *ucontext)
                  "si_code=%d si_addr=%p\n",
                  sig, (int)getpid(), (int)gettid_compat(),
                  info ? info->si_code : -1, info ? info->si_addr : nullptr);
-    if (m > 0) (void)!write(STDERR_FILENO, buf, (size_t)m);
+    if (m > 0) write_crash(buf, (size_t)m);
 
     if (ucontext) {
         ucontext_t *uc = static_cast<ucontext_t *>(ucontext);
@@ -72,12 +84,13 @@ void fatal_signal_handler(int sig, siginfo_t *info, void *ucontext)
                      (unsigned long)mc.arm_sp, (unsigned long)mc.arm_fp,
                      (unsigned long)mc.arm_ip, (unsigned long)mc.arm_cpsr,
                      (unsigned long)mc.fault_address);
-        if (m > 0) (void)!write(STDERR_FILENO, buf, (size_t)m);
+        if (m > 0) write_crash(buf, (size_t)m);
     }
 
     void *frames[64];
     int   n = backtrace(frames, 64);
     backtrace_symbols_fd(frames, n, STDERR_FILENO);
+    if (g_off_fd >= 0) backtrace_symbols_fd(frames, n, g_off_fd);
 
     int mfd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
     if (mfd >= 0) {
@@ -90,9 +103,11 @@ void fatal_signal_handler(int sig, siginfo_t *info, void *ucontext)
                 if (wn <= 0) break;
                 off += wn;
             }
+            if (g_off_fd >= 0) (void)!write(g_off_fd, mbuf, (size_t)rn);
         }
         close(mfd);
     }
+    if (g_off_fd >= 0) { fsync(g_off_fd); close(g_off_fd); g_off_fd = -1; }
     signal(sig, SIG_DFL);
     raise(sig);
 }
@@ -156,13 +171,17 @@ static void on_load(void)
         // inherits LD_PRELOAD). Stay silent + inert.
         return;
     }
-    g_enabled = true;
-    hud_config::load();
-    cmu_config::load();
     // Open the bring-up log file (stderr is swallowed by syslog-ng). Append so
     // multiple boots accumulate; line-buffered so tail -f sees lines live.
     g_logf = std::fopen("/tmp/carplay_bridge.log", "a");
     if (g_logf) std::setvbuf(g_logf, nullptr, _IOLBF, 0);
+    if (access(kOffMarker, F_OK) == 0) {
+        LOGC("off switch %s present — staying inert until Install is re-run", kOffMarker);
+        return;
+    }
+    g_enabled = true;
+    hud_config::load();
+    cmu_config::load();
     install_fatal_handler();
     waze_fb_rx_start();
     LOGD("=== loaded into jciCARPLAY launcher pid=%d ppid=%d (CarPlay->HUD bridge, FW 74.00.324) ===",

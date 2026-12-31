@@ -128,6 +128,32 @@ check_conf() {  # $1 = sm config
 }
 check_conf "$CONF" || die "$CONF is not as expected (see above) — nothing changed"
 
+# On-device preflight for libpatch-blmjcicarplay.so BEFORE touching sm.conf:
+# trace shared libs / symbol versions with LD_BIND_NOW+LD_WARN and verify
+# loading into /bin/true stays silent and exits 0.
+if [ -x /lib/ld-linux.so.3 ] && [ -f "$SRC/libpatch-blmjcicarplay.so" ]; then
+  _pf_so="/tmp/libpatch-blmjcicarplay.so.preflight"
+  cp -f "$SRC/libpatch-blmjcicarplay.so" "$_pf_so" || die "preflight copy failed — nothing changed"
+  chmod 0644 "$_pf_so"
+  _pf_out=$(LD_TRACE_LOADED_OBJECTS=1 LD_BIND_NOW=1 LD_WARN=1 /lib/ld-linux.so.3 "$_pf_so" 2>&1)
+  _pf_rc=$?
+  _pf_bad=$(echo "$_pf_out" | grep -iE 'not found|not defined|undefined|cannot|no such|not a dynamic|wrong' | head -n 1)
+  if [ "$_pf_rc" != "0" ] || [ -n "$_pf_bad" ]; then
+    rm -f "$_pf_so"
+    die "preflight loader check failed (${_pf_bad:-rc=$_pf_rc}) — nothing changed"
+  fi
+  if [ -x /bin/true ]; then
+    _pf_true=$(LD_PRELOAD="$_pf_so" /bin/true 2>&1)
+    _pf_trc=$?
+    if [ "$_pf_trc" != "0" ] || [ -n "$_pf_true" ]; then
+      rm -f "$_pf_so"
+      die "preflight /bin/true check failed (rc=$_pf_trc: $_pf_true) — nothing changed"
+    fi
+  fi
+  rm -f "$_pf_so"
+  log "preflight OK: libpatch-blmjcicarplay.so loader + /bin/true"
+fi
+
 mount -o remount,rw / 2>/dev/null || die "remount rw failed"
 mkdir -p "$MOD_DIR" "$BAK_DIR" || die "mkdir failed"
 
@@ -140,6 +166,12 @@ backup_once() {  # $1 = file, $2 = optional older pristine copy to back up inste
 }
 
 # --- 1) files ------------------------------------------------------------------
+# Clear crash off-switch on fresh Install (preserving a copy in backup dir).
+if [ -f "$MOD_DIR/off-after-crash.txt" ]; then
+  cp -f "$MOD_DIR/off-after-crash.txt" "$BAK_DIR/off-after-crash.last.txt" 2>/dev/null || true
+  rm -f "$MOD_DIR/off-after-crash.txt"
+  log "archived & cleared previous crash off-switch (off-after-crash.txt)"
+fi
 for s in $SHIMS; do
   cp -f "$SRC/libpatch-$s.so" "$MOD_DIR/" || die "copy libpatch-$s.so failed"
   chmod 0644 "$MOD_DIR/libpatch-$s.so"
@@ -216,6 +248,9 @@ rm -rf /tmp/splim_v16_cache
 
 # --- 6) waze-fb-daemon (framebuffer → HUD bridge for Waze nav) ---------------
 if [ -f "$SRC/waze-fb-daemon-arm" ]; then
+  for p in $(ps | grep -v grep | grep 'waze-fb-daemon' | awk '{print $1}'); do
+    kill "$p" 2>/dev/null || true
+  done
   cp -f "$SRC/waze-fb-daemon-arm" "$MOD_DIR/waze-fb-daemon"
   chmod 0755 "$MOD_DIR/waze-fb-daemon"
   log "installed $MOD_DIR/waze-fb-daemon"
