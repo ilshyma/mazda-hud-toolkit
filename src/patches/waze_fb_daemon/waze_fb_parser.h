@@ -207,13 +207,20 @@ public:
         return 0;
     }
 
-    static bool detect_fullscreen_card(const uint8_t* y, int& bx0, int& top_y0, int& bx1, int& ext_y1, int& core_y1) {
+    static bool is_neutral_uv(const uint8_t* u, const uint8_t* v, int r, int c, int tol) {
+        if (!u || !v) return true;
+        int idx = r * (W / 2) + (c / 2);
+        return abs((int)u[idx] - 128) <= tol && abs((int)v[idx] - 128) <= tol;
+    }
+
+    static bool detect_fullscreen_card(const uint8_t* y, int& bx0, int& top_y0, int& bx1, int& ext_y1, int& core_y1,
+                                       const uint8_t* u = nullptr, const uint8_t* v = nullptr) {
         const int rx0 = 91, rx1 = 449;
         uint8_t row_ok[275];
         for (int r = 0; r < 275; ++r) {
             const uint8_t* row = y + r * W;
             int cnt = 0;
-            for (int c = rx0; c < rx1; ++c) if (row[c] < 22) ++cnt;
+            for (int c = rx0; c < rx1; ++c) if (row[c] < 22 && is_neutral_uv(u, v, r, c, 4)) ++cnt;
             row_ok[r] = ((double)cnt / (rx1 - rx0) > 0.68) ? 1 : 0;
         }
         std::vector<WazeRun> runs;
@@ -228,7 +235,7 @@ public:
         for (int i = 0; i < cw; ++i) {
             int c = cx0 + i;
             int cnt = 0;
-            for (int r = cy0; r <= cy1; ++r) if (y[r * W + c] < 25) ++cnt;
+            for (int r = cy0; r <= cy1; ++r) if (y[r * W + c] < 25 && is_neutral_uv(u, v, r, c, 4)) ++cnt;
             col_ok[i] = ((double)cnt / ch > 0.45) ? 1 : 0;
         }
         std::vector<WazeRun> cxs;
@@ -275,7 +282,8 @@ public:
         return true;
     }
 
-    static bool detect_dashboard_card(const uint8_t* y, bool& active) {
+    static bool detect_dashboard_card(const uint8_t* y, bool& active,
+                                      const uint8_t* u = nullptr, const uint8_t* v = nullptr) {
         double top_mean = rect_mean(y, 465, 20, 775, 215);
         double bot_mean = rect_mean(y, 465, 240, 775, 455);
         double hgap_mean = rect_mean(y, 465, 222, 775, 234);
@@ -284,6 +292,16 @@ public:
         double map_mean = rect_mean(y, 100, 100, 420, 380);
         if (top_mean < 105.0 && bot_mean < 105.0 && hgap_mean < 115.0 &&
             top_std < 65.0 && gap_std < 45.0 && map_mean > 28.0) {
+            if (u && v) {
+                int neu = 0, tot = 0;
+                for (int r = 30; r < 200; r += 4) {
+                    for (int c = 475; c < 765; c += 4) {
+                        if (is_neutral_uv(u, v, r, c, 10)) ++neu;
+                        ++tot;
+                    }
+                }
+                if (tot > 0 && (double)neu / tot < 0.70) return false;
+            }
             int bright = rect_count_gt(y, 470, 25, 765, 195, 180);
             active = (bright > 600);
             return true;
@@ -822,9 +840,19 @@ public:
         }
         out_str[pos] = '\0';
 
+        // Reject malformed/concatenated distance strings (e.g. "80m60m" on route preview).
+        const char* p_m = strchr(out_str, 'm');
+        if (p_m) {
+            for (const char* q = p_m + 1; *q; ++q) {
+                if (*q >= '0' && *q <= '9') {
+                    out_str[0] = '\0';
+                    return;
+                }
+            }
+        }
         // Convert parsed string (e.g. "310m" / "3.2km") to Mazda HUD (dist_dec, dist_unit)
         bool is_km = (strchr(out_str, 'k') != NULL);
-        bool is_m  = (!is_km && strchr(out_str, 'm') != NULL);
+        bool is_m  = (!is_km && p_m != NULL);
         if (is_km || is_m) {
             double val = 0.0, frac = 0.1;
             bool in_frac = false, got_digit = false;
@@ -850,13 +878,13 @@ public:
         }
     }
 
-    static WazeParseResult analyze(const uint8_t* y) {
+    static WazeParseResult analyze(const uint8_t* y, const uint8_t* u = nullptr, const uint8_t* v = nullptr) {
         WazeParseResult res;
         uint8_t boot = is_boot_or_black(y);
         if (boot) { res.mode = boot; return res; }
 
         int bx0, y0, bx1, y1, core_y1;
-        if (detect_fullscreen_card(y, bx0, y0, bx1, y1, core_y1)) {
+        if (detect_fullscreen_card(y, bx0, y0, bx1, y1, core_y1, u, v)) {
             res.mode = WAZE_MODE_FULLSCREEN;
             res.theme_night = (rect_mean(y, 460, 180, 780, 420) < 90.0) ? 1 : 0;
             res.toolbar_shift = (y0 > 45) ? 1 : 0;
@@ -929,7 +957,7 @@ public:
         }
 
         bool active = false;
-        if (detect_dashboard_card(y, active)) {
+        if (detect_dashboard_card(y, active, u, v)) {
             res.theme_night = (rect_mean(y, 100, 100, 420, 380) < 90.0) ? 1 : 0;
             res.card_box.x0 = 458; res.card_box.y0 = 12; res.card_box.x1 = 785; res.card_box.y1 = 220; res.card_box.valid = true;
             if (active) {

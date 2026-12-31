@@ -289,7 +289,7 @@ void emit_selection(int sel)
         g_emit_road[sizeof(g_emit_road) - 1] = '\0';
         LOGD("nav HUD: event=%u side=%u angle=%d number=%d road=\"%s\"",
              g_disp_event, g_disp_side, g_disp_angle, g_disp_number, g_disp_road);
-        HUD_LOG("CP-in", "event=%u side=%u angle=%d road=\"%s\"",
+        HUD_LOG("CP-iap2", "event=%u side=%u angle=%d road=\"%s\"",
                 g_disp_event, g_disp_side, g_disp_angle, g_disp_road);
         waze_fb_rx_mark_iap2();
         hud_on_status(1);
@@ -414,10 +414,10 @@ extern "C" void nav_on_devmgr_msg(const void *msgp, long n)
                     else             { unit = 3; disp = dist;        }  // km
                 }
                 waze_fb_rx_mark_iap2();
-                HUD_LOG("CP-in", "dist_m=%d disp=%d unit=%u", dist, disp, unit);
+                HUD_LOG("CP-iap2", "dist_m=%d disp=%d unit=%u", dist, disp, unit);
                 hud_on_distance(dist, /*time_until*/0, disp, unit);
             } else {
-                HUD_LOG("CP-in", "dist_skip raw=%u", static_cast<unsigned>(raw_dist));
+                HUD_LOG("CP-iap2", "dist_skip raw=%u", static_cast<unsigned>(raw_dist));
             }
         }
         // [BUILD-19] Imminent = Apple's active maneuverList[0] (iAP2 TLV 0x000D) carried in THIS guidance

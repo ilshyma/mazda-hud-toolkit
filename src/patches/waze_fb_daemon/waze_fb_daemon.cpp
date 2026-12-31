@@ -167,7 +167,7 @@ static bool load_raw_y(const char* path, uint8_t* y_buf) {
 }
 
 #ifdef __linux__
-static bool read_fb1_luma(int fb_fd, uint8_t* uyvy_row, uint8_t* y_buf) {
+static bool read_fb1_luma(int fb_fd, uint8_t* uyvy_row, uint8_t* y_buf, uint8_t* u_buf, uint8_t* v_buf) {
     struct fb_var_screeninfo vinfo;
     struct fb_fix_screeninfo finfo;
     if (ioctl(fb_fd, FBIOGET_VSCREENINFO, &vinfo) != 0) return false;
@@ -194,10 +194,15 @@ static bool read_fb1_luma(int fb_fd, uint8_t* uyvy_row, uint8_t* y_buf) {
         if (finfo.line_length > row_bytes) {
             lseek(fb_fd, (off_t)(finfo.line_length - row_bytes), SEEK_CUR);
         }
-        // UYVY422: byte 0=U, 1=Y0, 2=V, 3=Y1 -> Y is at odd offsets (2*c + 1)
+        // UYVY422: byte 0=U, 1=Y0, 2=V, 3=Y1
         uint8_t* y_dst = y_buf + r * WazeFbParser::W;
-        for (int c = 0; c < WazeFbParser::W; ++c) {
-            y_dst[c] = uyvy_row[c * 2 + 1];
+        uint8_t* u_dst = u_buf + r * (WazeFbParser::W / 2);
+        uint8_t* v_dst = v_buf + r * (WazeFbParser::W / 2);
+        for (int c = 0; c < WazeFbParser::W / 2; ++c) {
+            u_dst[c] = uyvy_row[c * 4 + 0];
+            y_dst[c * 2 + 0] = uyvy_row[c * 4 + 1];
+            v_dst[c] = uyvy_row[c * 4 + 2];
+            y_dst[c * 2 + 1] = uyvy_row[c * 4 + 3];
         }
     }
     return true;
@@ -317,6 +322,9 @@ int main(int argc, char** argv) {
 
     std::vector<uint8_t> uyvy_row((size_t)WazeFbParser::W * 2, 0);
     const size_t y_size = (size_t)WazeFbParser::W * WazeFbParser::H;
+    const size_t uv_size = (size_t)(WazeFbParser::W / 2) * WazeFbParser::H;
+    std::vector<uint8_t> u_buf(uv_size, 128);
+    std::vector<uint8_t> v_buf(uv_size, 128);
     std::vector<uint8_t> prev_y(y_size, 0);
     bool prev_y_valid = false;
     uint64_t last_frame_change_ms = 0;
@@ -350,7 +358,7 @@ int main(int argc, char** argv) {
             continue;
         }
 
-        if (read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0])) {
+        if (read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0], &u_buf[0], &v_buf[0])) {
             bool frame_changed = !prev_y_valid ||
                 (memcmp(&y_buf[0], &prev_y[0], y_size) != 0);
             if (frame_changed) {
@@ -361,7 +369,7 @@ int main(int argc, char** argv) {
             bool frame_stale = prev_y_valid &&
                 (t_ms - last_frame_change_ms) >= (uint64_t)stale_ms;
 
-            WazeParseResult cur = WazeFbParser::analyze(&y_buf[0]);
+            WazeParseResult cur = WazeFbParser::analyze(&y_buf[0], &u_buf[0], &v_buf[0]);
             if (is_nav_active(cur) && !frame_stale) {
                 last_nav_ms = t_ms;
                 if (same_maneuver(cur, last_raw)) {

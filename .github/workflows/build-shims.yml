@@ -1,20 +1,36 @@
 name: Build HUD shims
 
 on:
+  push:
+    branches:
+      - feature/altscreen-waze
+    paths:
+      - 'src/patches/**'
+      - 'Makefile'
+      - '.github/workflows/build-shims.yml'
   workflow_dispatch:
     inputs:
       targets:
         description: 'Shim targets (space-separated, e.g. "blmjciaapa blmjcicarplay")'
         required: false
         default: 'blmjciaapa blmjcicarplay'
-      commit:
-        description: 'Commit built .so files back into the branch'
+      build_waze_daemon:
+        description: 'Also build waze-fb-daemon-arm'
         type: boolean
-        default: true
+        default: false
+      commit:
+        description: 'Commit built binaries back into the branch'
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-shims-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -28,52 +44,92 @@ jobs:
           path: m3-toolchain
           key: m3-toolchain-61ec0343
 
-      - name: Clone m3-toolchain
+      - name: Clone m3-toolchain (cache miss only)
         if: steps.cache-tc.outputs.cache-hit != 'true'
-        run: git clone --depth 1 https://github.com/lmagder/m3-toolchain.git m3-toolchain
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/lmagder/m3-toolchain.git m3-toolchain
+          git -C m3-toolchain checkout --detach 61ec0343
+          rm -rf m3-toolchain/.git
+
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+          GPP="m3-toolchain/bin/arm-cortexa9_neon-linux-gnueabi-g++"
+          "$GPP" --version | head -1
+          file "$GPP" | grep -q 'ELF'
 
       - name: Prepare build tree
-        run: ln -s src/patches patches
+        run: ln -sfn src/patches patches
 
       - name: Build shims
         run: |
+          set -euo pipefail
           TARGETS="${{ github.event.inputs.targets || 'blmjciaapa blmjcicarplay' }}"
-          make $TARGETS
+          make -j"$(nproc)" $TARGETS
 
-      - name: Show results
+      - name: Build waze-fb-daemon-arm
+        if: github.event.inputs.build_waze_daemon == 'true'
         run: |
-          ls -lh build/release/libpatch-*.so
-          file build/release/libpatch-*.so
+          set -euo pipefail
+          SYSROOT="$PWD/m3-toolchain/arm-cortexa9_neon-linux-gnueabi/sysroot"
+          CXX="$PWD/m3-toolchain/bin/arm-cortexa9_neon-linux-gnueabi-g++"
+          STRIP="$PWD/m3-toolchain/bin/arm-cortexa9_neon-linux-gnueabi-strip"
+          "$CXX" --sysroot="$SYSROOT" -std=c++11 -O2 -march=armv7-a -mtune=cortex-a9 -mfpu=neon \
+            -D_GLIBCXX_USE_CXX11_ABI=0 -static-libstdc++ -static-libgcc \
+            -Isrc/patches/waze_fb_daemon \
+            src/patches/waze_fb_daemon/waze_fb_daemon.cpp \
+            -lpthread -lrt -o build/release/waze-fb-daemon-arm
+          "$STRIP" --strip-unneeded build/release/waze-fb-daemon-arm
 
-      - name: Upload shims
+      - name: Verify ABI & checksums
+        run: |
+          set -euo pipefail
+          READELF="m3-toolchain/bin/arm-cortexa9_neon-linux-gnueabi-readelf"
+          for bin in build/release/libpatch-*.so build/release/waze-fb-daemon-arm; do
+            [ -f "$bin" ] || continue
+            echo "=== $bin ==="
+            file "$bin" | grep -q 'ELF 32-bit.*ARM'
+            ls -lh "$bin"
+            md5sum "$bin"
+            MAX_CXX=$("$READELF" -V "$bin" 2>/dev/null | grep -oE 'GLIBCXX_[0-9.]+' | sort -V | tail -1 || true)
+            echo "max GLIBCXX: ${MAX_CXX:-none}"
+            if [ -n "$MAX_CXX" ]; then
+              printf '%s\n%s\n' "$MAX_CXX" "GLIBCXX_3.4.14" | sort -VC || {
+                echo "::error::$bin requires $MAX_CXX > GLIBCXX_3.4.14 (CMU150 limit)"
+                exit 1
+              }
+            fi
+          done
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: hud-shims-${{ github.sha }}
-          path: build/release/libpatch-*.so
+          path: |
+            build/release/libpatch-*.so
+            build/release/waze-fb-daemon-arm
           retention-days: 30
+          if-no-files-found: error
 
-      - name: Commit .so files to branch
-        if: github.event.inputs.commit == 'true'
+      - name: Commit binaries to branch
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.commit == 'true'
         run: |
-          # Copy built shims into the repo tree
-          for so in build/release/libpatch-*.so; do
-            name=$(basename "$so")
-            cp "$so" "files/hud/$name"
+          set -euo pipefail
+          for f in build/release/libpatch-*.so build/release/waze-fb-daemon-arm; do
+            [ -f "$f" ] || continue
+            cp "$f" "files/hud/$(basename "$f")"
           done
 
-          # Update MD5SUMS for all shims present in files/hud/
-          cd files/hud
-          md5sum libpatch-*.so > MD5SUMS
-          cd ../..
+          ( cd files/hud && md5sum libpatch-*.so waze-fb-daemon-arm > MD5SUMS )
 
-          # Check if anything actually changed
           if git diff --quiet files/hud/; then
-            echo "No changes to .so files — skipping commit"
+            echo "No changes to binaries — skipping commit"
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add files/hud/libpatch-*.so files/hud/MD5SUMS
-          git commit -m "build: update shims (m3-toolchain GCC 4.9.1) [skip ci]"
+          git add files/hud/libpatch-*.so files/hud/waze-fb-daemon-arm files/hud/MD5SUMS
+          git commit -m "build: update binaries (m3-toolchain GCC 4.9.1) [skip ci]"
           git push

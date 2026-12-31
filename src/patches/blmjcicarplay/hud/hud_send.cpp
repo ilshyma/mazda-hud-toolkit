@@ -353,7 +353,15 @@ std::atomic<uint32_t>   g_splim_tick{0};        // [VN-PATCH] ticker -> wakes se
 std::atomic<bool>       g_have_guidance{false}; // [KEEPALIVE] route active -> re-assert HUD frame each tick
 std::atomic<bool>       g_have_distance{false}; // [0m-FIX] true after first valid hud_on_distance(); gates initial frame send
 constexpr uint32_t      kDistGraceTicks = 4;    // [v2.7.4.6] ~2 s grace wait (4 * 500 ms) before showing arrow without dist
+constexpr long          kStaleTimeoutMs = 10000L; // [v2.8.5] force CLEAR if no snapshot update for 10 s
+std::atomic<long>       g_last_update_ms{0};    // [v2.8.5] CLOCK_MONOTONIC ms of last producer update
 std::atomic<long>       g_last_nav{0};          // [NAV-END] unix sec of last nav msg; sender clears HUD if stale
+static long sender_now_mono_ms()
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000L + (long)(ts.tv_nsec / 1000000L);
+}
 std::atomic<bool>       g_clear_req{false};     // [NAV-END] in-app nav-off (TBT off, CarPlay still connected) -> blank maneuver, KEEP sign
 std::atomic<bool>       g_fullclear_req{false}; // [NAV-END] session gone / phone unplugged (cp_deactive_cb) -> FULL wipe incl sign
 std::atomic<bool>       g_yield_req{false};     // [UNIFIED] native nav took TBT (entity=NATIVE) -> hand HUD back, stay quiet
@@ -617,7 +625,8 @@ bool send_one(const NaviSnapshot &cur,
              road.c_str(), static_cast<unsigned>(msg2.syncBit));
         int rc = VBS_NAVI_TMC_SetHUD_Display_Msg2(g_conn, &msg2, nullptr, nullptr, nullptr);
         if (rc != 0) { LOGE("hud_send: SetHUD_Display_Msg2 failed rc=%d", rc); return false; }
-        HUD_LOG("CP", "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
+        const char *src_tag = (waze_fb_rx_get_owner() == HUD_OWNER_WAZE) ? "CP-waze" : "CP-iap2";
+        HUD_LOG(src_tag, "icon=%u dist=%u unit=%u splim=%u street=\"%s\"",
                 static_cast<unsigned>(disp.nextManeuverInfo),
                 static_cast<unsigned>(disp.distanceValue),
                 static_cast<unsigned>(disp.distanceUnit),
@@ -875,6 +884,11 @@ void *sender_main(void *)
             waiting_dist = false;
         }
         const bool live = have_guid && dist_ready;
+        long last_upd = g_last_update_ms.load(std::memory_order_relaxed);
+        if (live && last_upd > 0 && (sender_now_mono_ms() - last_upd) >= kStaleTimeoutMs) {
+            HUD_LOG("CP", "STALE timeout >= %ldms -> forcing CLEAR", kStaleTimeoutMs);
+            g_clear_req.store(true, std::memory_order_relaxed);
+        }
         // [OVERSPEED] When carspeed_d flags over-speed, BLINK the limit glyph by
         // painting 0 on alternate 2Hz-ticker phases (~1Hz blink, steady regardless
         // of AA wake rate). Modulate ONLY the painted value: the TRUE splim still
@@ -986,6 +1000,8 @@ void *sender_main(void *)
                      full_req ? "session gone" : yield_req ? "TBT -> native" : "TBT off");
                 g_have_guidance.store(false, std::memory_order_relaxed);
                 g_have_distance.store(false, std::memory_order_relaxed);
+                g_last_update_ms.store(0, std::memory_order_relaxed);
+                waze_fb_rx_clear_owner(HUD_OWNER_NONE);
                 if (owned) {
                     hud_share::carplay_mark_inactive();
                     last_mark = 0;
@@ -1002,6 +1018,8 @@ void *sender_main(void *)
             if (send_clear(sync_bit)) {
                 g_have_guidance.store(false, std::memory_order_relaxed);
                 g_have_distance.store(false, std::memory_order_relaxed);
+                g_last_update_ms.store(0, std::memory_order_relaxed);
+                waze_fb_rx_clear_owner(HUD_OWNER_NONE);
                 prev     = {};
                 prev_key = 0;
                 last_processed = g_seq.load(std::memory_order_acquire);
@@ -1017,6 +1035,8 @@ void *sender_main(void *)
                              /*splim_changed=*/true, /*force=*/true)) {
                     g_have_guidance.store(false, std::memory_order_relaxed);
                     g_have_distance.store(false, std::memory_order_relaxed);
+                    g_last_update_ms.store(0, std::memory_order_relaxed);
+                    waze_fb_rx_clear_owner(HUD_OWNER_NONE);
                     prev     = blankSnap;
                     prev_key = key;
                     last_processed = g_seq.load(std::memory_order_acquire);
@@ -1027,6 +1047,8 @@ void *sender_main(void *)
             if (send_clear(sync_bit)) {
                 g_have_guidance.store(false, std::memory_order_relaxed);
                 g_have_distance.store(false, std::memory_order_relaxed);
+                g_last_update_ms.store(0, std::memory_order_relaxed);
+                waze_fb_rx_clear_owner(HUD_OWNER_NONE);
                 prev     = {};
                 prev_key = 0;
                 last_processed = g_seq.load(std::memory_order_acquire);
@@ -1210,6 +1232,7 @@ void hud_on_next_turn(const char *road_name,
     g_have_guidance.store(true, std::memory_order_relaxed);  // [KEEPALIVE] maneuver live
     g_cp_session.store(true, std::memory_order_relaxed);     // [UNIFIED] CarPlay is driving again
     g_last_nav.store((long)std::time(nullptr), std::memory_order_relaxed);  // [NAV-END]
+    g_last_update_ms.store(sender_now_mono_ms(), std::memory_order_relaxed);
 }
 
 void hud_on_distance(int32_t  /*distance_meters*/,
@@ -1222,6 +1245,7 @@ void hud_on_distance(int32_t  /*distance_meters*/,
     g_snapshot.distance_unit = map_distance_unit(display_distance_unit);
     g_snapshot.time_until    = time_until_seconds;
     g_last_nav.store((long)std::time(nullptr), std::memory_order_relaxed);  // [NAV-END]
+    g_last_update_ms.store(sender_now_mono_ms(), std::memory_order_relaxed);
     g_have_distance.store(true, std::memory_order_relaxed);
     seqlock_end();
 }

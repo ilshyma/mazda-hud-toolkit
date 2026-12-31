@@ -2,13 +2,14 @@
 //
 // Receives compact WazeHudPacket datagrams from waze-fb-daemon on
 // /tmp/waze_fb_hud.sock and feeds them into hud_send.cpp when native iAP2
-// turn-by-turn has been silent for >= 2.0 s.
+// turn-by-turn has been silent for >= 3.0 s.
 
 #include "waze_fb_rx.h"
 #include "hud_send.h"
 #include "../patch.h"
 #include "../../waze_fb_daemon/waze_fb_ipc.h"
 #include "../../blmjciaapa/hud/hud_lane.h"
+#include "common/hud_log.h"
 
 #include <atomic>
 #include <cstdio>
@@ -24,10 +25,14 @@
 #include <unistd.h>
 
 extern void hud_request_clear(void);
+extern "C" void nav_request_reset(void);
 
 namespace {
 
+constexpr long kIap2ToWazeSilenceMs = 3000L;
+
 std::atomic<bool> g_rx_stop{false};
+std::atomic<int>  g_owner{HUD_OWNER_NONE};
 std::atomic<long> g_last_iap2_ms{0};
 std::atomic<long> g_last_ts_touch_ms{0};
 pthread_t         g_rx_thread = 0;
@@ -135,10 +140,9 @@ static void* rx_main(void*)
     tv.tv_usec = 250 * 1000; // 250 ms recv timeout for responsive shutdown
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
-    LOGE("waze_fb_rx: listening on %s (iAP2 silence >= %dms)",
-         WAZE_FB_SOCK_PATH, WAZE_FB_DEFAULT_IAP2_SILENCE_MS);
+    LOGE("waze_fb_rx: listening on %s (iAP2 silence >= %ldms)",
+         WAZE_FB_SOCK_PATH, kIap2ToWazeSilenceMs);
 
-    bool waze_owning = false;
     bool hud_sender_up = false;
     while (!g_rx_stop.load(std::memory_order_relaxed)) {
         WazeHudPacket pkt;
@@ -152,25 +156,25 @@ static void* rx_main(void*)
             continue;
         }
 
-        // Native iAP2 always wins immediately.
+        // Native iAP2 always wins; Waze may take over only after >= 3000 ms silence.
         long last_iap2 = g_last_iap2_ms.load(std::memory_order_relaxed);
         long cur = now_mono_ms();
-        if (last_iap2 > 0 && (cur - last_iap2) < WAZE_FB_DEFAULT_IAP2_SILENCE_MS) {
-            waze_owning = false;
+        if (last_iap2 > 0 && (cur - last_iap2) < kIap2ToWazeSilenceMs) {
             continue;
         }
 
         if (!hud_sender_up && !pkt.clear) {
             hud_send_start();
             hud_sender_up = true;
-            LOGE("waze_fb_rx: first Waze packet -> hud_send_start()");
+            HUD_LOG("CP-waze", "first packet -> hud_send_start()");
         }
 
         if (pkt.clear) {
-            if (waze_owning) {
+            int expected = HUD_OWNER_WAZE;
+            if (g_owner.compare_exchange_strong(expected, HUD_OWNER_NONE,
+                                                std::memory_order_acq_rel)) {
                 hud_request_clear();
-                waze_owning = false;
-                LOGD("waze_fb_rx: CLEAR seq=%u", (unsigned)pkt.seq);
+                HUD_LOG("CP-waze", "CLEAR seq=%u", (unsigned)pkt.seq);
             }
             continue;
         }
@@ -179,6 +183,12 @@ static void* rx_main(void*)
         int32_t  turn_angle = 0;
         if (!map_waze_arrow_to_proto(pkt.arrow, turn_event, turn_side, turn_angle)) {
             continue;
+        }
+
+        int prev_owner = g_owner.exchange(HUD_OWNER_WAZE, std::memory_order_acq_rel);
+        if (prev_owner == HUD_OWNER_IAP2) {
+            nav_request_reset();
+            HUD_LOG("CP-waze", "owner IAP2->WAZE (iAP2 silent >= %ldms)", kIap2ToWazeSilenceMs);
         }
 
         char road_label[32];
@@ -198,10 +208,9 @@ static void* rx_main(void*)
         uint8_t oem_lanes[8];
         map_waze_lanes(pkt, oem_lanes);
         hud_on_lanes(oem_lanes);
-        waze_owning = true;
-        LOGV("waze_fb_rx: PUSH seq=%u icon=%u dist=%s exit=%u",
-             (unsigned)pkt.seq, (unsigned)pkt.mazda_icon,
-             pkt.dist_str, (unsigned)pkt.roundabout_exit);
+        HUD_LOG("CP-waze", "PUSH seq=%u icon=%u dist=%s exit=%u lanes=%u",
+                (unsigned)pkt.seq, (unsigned)pkt.mazda_icon,
+                pkt.dist_str, (unsigned)pkt.roundabout_exit, (unsigned)pkt.lane_count);
     }
 
     close(fd);
@@ -217,6 +226,10 @@ void waze_fb_rx_mark_iap2(void)
 {
     long cur = now_mono_ms();
     g_last_iap2_ms.store(cur, std::memory_order_relaxed);
+    int prev_owner = g_owner.exchange(HUD_OWNER_IAP2, std::memory_order_acq_rel);
+    if (prev_owner == HUD_OWNER_WAZE) {
+        HUD_LOG("CP-iap2", "owner WAZE->IAP2 (instant preemption)");
+    }
 
     // Throttle timestamp file touch to <= 4 Hz so iAP2 callback path stays cheap.
     long prev_touch = g_last_ts_touch_ms.load(std::memory_order_relaxed);
@@ -228,6 +241,21 @@ void waze_fb_rx_mark_iap2(void)
             utimes(WAZE_FB_IAP2_TS_PATH, nullptr);
         }
     }
+}
+
+int waze_fb_rx_get_owner(void)
+{
+    return g_owner.load(std::memory_order_acquire);
+}
+
+void waze_fb_rx_clear_owner(int expected_owner)
+{
+    if (expected_owner == HUD_OWNER_NONE) {
+        g_owner.store(HUD_OWNER_NONE, std::memory_order_release);
+        return;
+    }
+    int exp = expected_owner;
+    g_owner.compare_exchange_strong(exp, HUD_OWNER_NONE, std::memory_order_acq_rel);
 }
 
 void waze_fb_rx_start(void)
