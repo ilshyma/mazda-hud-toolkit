@@ -334,6 +334,7 @@ int main(int argc, char** argv) {
     int match_streak = 0;
     bool hud_showing = false;
     uint64_t last_nav_ms = 0;
+    uint64_t last_send_ms = 0;
     uint32_t seq = 0;
 
     if (verbose) {
@@ -381,16 +382,18 @@ int main(int argc, char** argv) {
                 if (match_streak >= confirm_n) {
                     bool man_changed = !hud_showing || !same_maneuver(cur, active_state);
                     bool dist_changed = hud_showing && has_valid_distance(cur) && !same_distance(cur, active_state);
-                    if (man_changed || dist_changed) {
+                    bool heartbeat = hud_showing && (t_ms - last_send_ms) >= 2000ULL;
+                    if (man_changed || dist_changed || heartbeat) {
                         active_state = cur;
                         hud_showing = true;
+                        last_send_ms = t_ms;
                         WazeHudPacket pkt;
                         fill_packet(pkt, active_state, false, ++seq, t_ms);
                         send_packet(sock_fd, addr, pkt);
                         if (verbose) {
                             fprintf(stderr, "[%llu] PUSH(%s) seq=%u ",
                                     (unsigned long long)t_ms,
-                                    man_changed ? "MAN" : "DIST",
+                                    man_changed ? "MAN" : (dist_changed ? "DIST" : "HB"),
                                     seq);
                             print_tsv_line("fb1", active_state);
                             fflush(stdout);

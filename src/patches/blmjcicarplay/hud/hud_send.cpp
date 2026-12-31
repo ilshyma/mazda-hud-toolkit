@@ -893,8 +893,12 @@ void *sender_main(void *)
         }
         const bool live = have_guid && dist_ready;
         long last_upd = g_last_update_ms.load(std::memory_order_relaxed);
-        if (live && last_upd > 0 && (sender_now_mono_ms() - last_upd) >= kStaleTimeoutMs) {
-            HUD_LOG("CP", "STALE timeout >= %ldms -> forcing CLEAR", kStaleTimeoutMs);
+        // Only Waze FB uses the 10 s stale timeout (waze-fb-daemon heartbeats every 2 s).
+        // Native iAP2 (Apple/Google Maps) legitimately stays silent at red lights / traffic jams;
+        // its route end and unplug are already handled by cp_tbt_entity_cb / cp_deactive_cb.
+        if (live && waze_fb_rx_get_owner() == HUD_OWNER_WAZE &&
+            last_upd > 0 && (sender_now_mono_ms() - last_upd) >= kStaleTimeoutMs) {
+            HUD_LOG("CP-waze", "STALE timeout >= %ldms -> forcing CLEAR", kStaleTimeoutMs);
             g_clear_req.store(true, std::memory_order_relaxed);
         }
         // [OVERSPEED] When carspeed_d flags over-speed, BLINK the limit glyph by
