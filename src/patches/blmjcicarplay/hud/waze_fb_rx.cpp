@@ -187,8 +187,13 @@ static void* rx_main(void*)
     LOGE("waze_fb_rx: listening on %s (iAP2 silence >= %ldms)",
          WAZE_FB_SOCK_PATH, kIap2ToWazeSilenceMs);
 
-    bool hud_sender_up = false;
-    long last_ctl_try_ms = 0;
+    bool    hud_sender_up    = false;
+    long    last_ctl_try_ms  = 0;
+    // Freeze roundabout exit angle once inside/entering the circle (<= 20 m)
+    // so rotated map frames at 0m do not flip the HUD icon mid-roundabout.
+    bool    rb_latched       = false;
+    uint8_t rb_latched_exit  = 0;
+    int32_t rb_latched_angle = 0;
     while (!g_rx_stop.load(std::memory_order_relaxed)) {
         long loop_ms = now_mono_ms();
         if (g_session_active.load(std::memory_order_acquire) &&
@@ -222,6 +227,9 @@ static void* rx_main(void*)
         }
 
         if (pkt.clear) {
+            rb_latched       = false;
+            rb_latched_exit  = 0;
+            rb_latched_angle = 0;
             int expected = HUD_OWNER_WAZE;
             if (g_owner.compare_exchange_strong(expected, HUD_OWNER_NONE,
                                                 std::memory_order_acq_rel)) {
@@ -235,6 +243,22 @@ static void* rx_main(void*)
         int32_t  turn_angle = 0;
         if (!map_waze_arrow_to_proto(pkt.arrow, pkt.angle_deg10, turn_event, turn_side, turn_angle)) {
             continue;
+        }
+
+        if (pkt.arrow == WAZE_ARROW_ROUNDABOUT) {
+            bool same_exit = rb_latched && (pkt.roundabout_exit == rb_latched_exit);
+            bool close_or_inside = (pkt.dist_unit == 1 && pkt.dist_dec <= 200); // <= 20 m
+            if (same_exit && close_or_inside) {
+                turn_angle = rb_latched_angle;
+            } else if (!same_exit || turn_angle != 0) {
+                rb_latched       = true;
+                rb_latched_exit  = pkt.roundabout_exit;
+                rb_latched_angle = turn_angle;
+            }
+        } else {
+            rb_latched       = false;
+            rb_latched_exit  = 0;
+            rb_latched_angle = 0;
         }
 
         int prev_owner = g_owner.exchange(HUD_OWNER_WAZE, std::memory_order_acq_rel);
@@ -260,9 +284,10 @@ static void* rx_main(void*)
         uint8_t oem_lanes[8];
         map_waze_lanes(pkt, oem_lanes);
         hud_on_lanes(oem_lanes);
-        HUD_LOG("CP-waze", "PUSH seq=%u icon=%u dist=%s exit=%u lanes=%u",
+        HUD_LOG("CP-waze", "PUSH seq=%u icon=%u dist=%s exit=%u ang=%d lanes=%u",
                 (unsigned)pkt.seq, (unsigned)pkt.mazda_icon,
-                pkt.dist_str, (unsigned)pkt.roundabout_exit, (unsigned)pkt.lane_count);
+                pkt.dist_str, (unsigned)pkt.roundabout_exit, (int)turn_angle,
+                (unsigned)pkt.lane_count);
     }
 
     ctl_close();
