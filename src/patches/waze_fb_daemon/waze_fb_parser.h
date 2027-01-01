@@ -878,6 +878,161 @@ public:
         }
     }
 
+    // Estimates roundabout exit angle in degrees from the rendered Waze map route
+    // polyline (0 = straight up, +90 = right, -90 = left, +/-180 = U-turn).
+    // Works for any roundabout (3..8 exits, day/night, fullscreen/dashboard).
+    // Returns 0.0f when the route mask is absent or uncertain (HUD shows neutral glyph 43/55).
+    static float estimate_roundabout_angle(const uint8_t* y, const uint8_t* u, const uint8_t* v,
+                                           bool is_fs, bool is_night) {
+        if (!y || !u || !v) return 0.0f;
+        const int rx0 = is_fs ? 360 : 80;
+        const int ry0 = is_fs ? 120 : 40;
+        const int rx1 = is_fs ? 740 : 440;
+        const int ry1 = is_fs ? 440 : 430;
+
+        const int gw = (rx1 - rx0) / 2;
+        const int gh = (ry1 - ry0) / 2;
+        if (gw <= 16 || gh <= 16) return 0.0f;
+        const int n = gw * gh;
+
+        std::vector<uint8_t> mask(n, 0);
+        for (int r = 0; r < gh; ++r) {
+            const int sr = ry0 + r * 2;
+            const uint8_t* yrow = y + sr * W;
+            const uint8_t* urow = u + sr * (W / 2);
+            const uint8_t* vrow = v + sr * (W / 2);
+            uint8_t* mrow = &mask[r * gw];
+            for (int c = 0; c < gw; ++c) {
+                const int sc = rx0 + c * 2;
+                const int uvx = sc >> 1;
+                const int yv = yrow[sc];
+                const int uv = urow[uvx];
+                const int vv = vrow[uvx];
+                if (is_night) {
+                    // Calibrated Waze night cyan route line (~Y=173, U=175, V=38)
+                    if (yv >= 135 && yv <= 215 && uv >= 155 && uv <= 198 && vv >= 18 && vv <= 62)
+                        mrow[c] = 1;
+                } else {
+                    // Calibrated Waze day purple route line (~Y=74, U=206, V=156)
+                    if (yv >= 45 && yv <= 115 && uv >= 185 && uv <= 228 && vv >= 135 && vv <= 178)
+                        mrow[c] = 1;
+                }
+            }
+        }
+
+        // Largest 8-connected component (ignores stray cyan/purple UI dots & chevrons).
+        std::vector<int32_t> labels(n, 0);
+        std::vector<int32_t> queue;
+        queue.reserve(1024);
+        int32_t best_lbl = 0;
+        int best_cnt = 0;
+        int32_t cur_lbl = 0;
+        for (int r = 0; r < gh; ++r) {
+            for (int c = 0; c < gw; ++c) {
+                int idx = r * gw + c;
+                if (!mask[idx] || labels[idx]) continue;
+                ++cur_lbl;
+                queue.clear();
+                labels[idx] = cur_lbl;
+                queue.push_back(idx);
+                size_t head = 0;
+                while (head < queue.size()) {
+                    int p = queue[head++];
+                    int pr = p / gw;
+                    int pc = p - pr * gw;
+                    for (int dr = -1; dr <= 1; ++dr) {
+                        int nr = pr + dr;
+                        if (nr < 0 || nr >= gh) continue;
+                        for (int dc = -1; dc <= 1; ++dc) {
+                            if (dr == 0 && dc == 0) continue;
+                            int nc = pc + dc;
+                            if (nc < 0 || nc >= gw) continue;
+                            int ni = nr * gw + nc;
+                            if (mask[ni] && !labels[ni]) {
+                                labels[ni] = cur_lbl;
+                                queue.push_back(ni);
+                            }
+                        }
+                    }
+                }
+                if ((int)queue.size() > best_cnt) {
+                    best_cnt = (int)queue.size();
+                    best_lbl = cur_lbl;
+                }
+            }
+        }
+        if (best_cnt < 40 || best_lbl == 0) return 0.0f;
+
+        int ymax = -1;
+        for (int r = 0; r < gh; ++r) {
+            const int32_t* lrow = &labels[r * gw];
+            for (int c = 0; c < gw; ++c) {
+                if (lrow[c] == best_lbl && r > ymax) ymax = r;
+            }
+        }
+        if (ymax < 0) return 0.0f;
+
+        // BFS geodesic distance along the route polyline starting from its bottom rows.
+        std::vector<int32_t> dist(n, -1);
+        queue.clear();
+        for (int r = std::max(0, ymax - 4); r <= ymax; ++r) {
+            const int32_t* lrow = &labels[r * gw];
+            for (int c = 0; c < gw; ++c) {
+                if (lrow[c] == best_lbl) {
+                    int idx = r * gw + c;
+                    dist[idx] = 0;
+                    queue.push_back(idx);
+                }
+            }
+        }
+        if (queue.empty()) return 0.0f;
+
+        int dmax = 0;
+        size_t head = 0;
+        while (head < queue.size()) {
+            int p = queue[head++];
+            int cd = dist[p];
+            if (cd > dmax) dmax = cd;
+            int pr = p / gw;
+            int pc = p - pr * gw;
+            for (int dr = -1; dr <= 1; ++dr) {
+                int nr = pr + dr;
+                if (nr < 0 || nr >= gh) continue;
+                for (int dc = -1; dc <= 1; ++dc) {
+                    if (dr == 0 && dc == 0) continue;
+                    int nc = pc + dc;
+                    if (nc < 0 || nc >= gw) continue;
+                    int ni = nr * gw + nc;
+                    if (labels[ni] == best_lbl && dist[ni] == -1) {
+                        dist[ni] = cd + 1;
+                        queue.push_back(ni);
+                    }
+                }
+            }
+        }
+        if (dmax < 15) return 0.0f;
+
+        const int d1_lo = (int)(dmax * 0.60f);
+        const int d1_hi = (int)(dmax * 0.78f);
+        const int d2_lo = (int)(dmax * 0.85f);
+        double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+        int n1 = 0, n2 = 0;
+        for (int r = 0; r < gh; ++r) {
+            const int32_t* drow = &dist[r * gw];
+            for (int c = 0; c < gw; ++c) {
+                int d = drow[c];
+                if (d < 0) continue;
+                if (d >= d1_lo && d <= d1_hi) { x1 += c; y1 += r; ++n1; }
+                if (d >= d2_lo)                { x2 += c; y2 += r; ++n2; }
+            }
+        }
+        if (n1 < 5 || n2 < 5) return 0.0f;
+
+        double dx = (x2 / n2) - (x1 / n1);
+        double dy = (y1 / n1) - (y2 / n2); // screen-up is positive
+        return (float)(atan2(dx, dy) * 180.0 / M_PI);
+    }
+
     static WazeParseResult analyze(const uint8_t* y, const uint8_t* u = nullptr, const uint8_t* v = nullptr) {
         WazeParseResult res;
         uint8_t boot = is_boot_or_black(y);
@@ -914,7 +1069,10 @@ public:
                 if (find_icon_box_in_band(y, bx0 + 18, std::min(bx1 - 40, bx0 + 135), iy0, iy1, 76, 11, res.icon_box)) {
                     res.arrow = classify_arrow_box(y, res.icon_box.x0, res.icon_box.y0, res.icon_box.x1, res.icon_box.y1, res.angle_deg);
                     parse_distance_field(y, res.card_box, res.icon_box, true, res.dist_dec, res.dist_unit, res.dist_str);
-                    if (res.arrow == WAZE_ARROW_ROUNDABOUT) res.roundabout_exit = parse_roundabout_exit(y, res.icon_box);
+                    if (res.arrow == WAZE_ARROW_ROUNDABOUT) {
+                        res.roundabout_exit = parse_roundabout_exit(y, res.icon_box);
+                        res.angle_deg = estimate_roundabout_angle(y, u, v, true, res.theme_night != 0);
+                    }
                 }
             }
 
@@ -983,7 +1141,10 @@ public:
                 if (find_icon_box_in_band(y, 460, 560, sy0, sy1, 72, 11, res.icon_box)) {
                     res.arrow = classify_arrow_box(y, res.icon_box.x0, res.icon_box.y0, res.icon_box.x1, res.icon_box.y1, res.angle_deg);
                     parse_distance_field(y, res.card_box, res.icon_box, false, res.dist_dec, res.dist_unit, res.dist_str);
-                    if (res.arrow == WAZE_ARROW_ROUNDABOUT) res.roundabout_exit = parse_roundabout_exit(y, res.icon_box);
+                    if (res.arrow == WAZE_ARROW_ROUNDABOUT) {
+                        res.roundabout_exit = parse_roundabout_exit(y, res.icon_box);
+                        res.angle_deg = estimate_roundabout_angle(y, u, v, false, res.theme_night != 0);
+                    }
                 }
 
                 int med = rect_median(y, 468, 172, 772, 214);

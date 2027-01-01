@@ -89,6 +89,7 @@ static long now_mono_ms()
 }
 
 static bool map_waze_arrow_to_proto(uint8_t waze_arrow,
+                                    int16_t angle_deg10,
                                     uint32_t& turn_event,
                                     uint32_t& turn_side,
                                     int32_t&  turn_angle)
@@ -110,9 +111,9 @@ static bool map_waze_arrow_to_proto(uint8_t waze_arrow,
     case WAZE_ARROW_UTURN:
         turn_event = 6;  turn_side = 1; return true;
     case WAZE_ARROW_ROUNDABOUT:
-        // Neutral straight-through RHT roundabout glyph (43 = 37 + 6), because
-        // Waze displays only a static ring + exit digit with no exit arrow head.
-        turn_event = 13; turn_side = 2; turn_angle = 0; return true;
+        // Exit angle estimated from the map route polyline (0 = straight/neutral 43/55;
+        // non-zero selects the nearest 30 deg sector glyph in hud_send::roundabout_icon).
+        turn_event = 13; turn_side = 2; turn_angle = (int32_t)(angle_deg10 / 10); return true;
     case WAZE_ARROW_ARRIVAL:
         turn_event = 19; turn_side = 3; return true;
     default:
@@ -232,7 +233,7 @@ static void* rx_main(void*)
 
         uint32_t turn_event = 0, turn_side = 3;
         int32_t  turn_angle = 0;
-        if (!map_waze_arrow_to_proto(pkt.arrow, turn_event, turn_side, turn_angle)) {
+        if (!map_waze_arrow_to_proto(pkt.arrow, pkt.angle_deg10, turn_event, turn_side, turn_angle)) {
             continue;
         }
 
