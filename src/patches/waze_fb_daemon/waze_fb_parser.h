@@ -291,12 +291,12 @@ public:
         double gap_std = rect_std(y, 440, 40, 455, 440);
         double map_mean = rect_mean(y, 100, 100, 420, 380);
         if (top_mean < 105.0 && bot_mean < 105.0 && hgap_mean < 115.0 &&
-            top_std < 65.0 && gap_std < 45.0 && map_mean > 28.0) {
+            top_std < 65.0 && gap_std >= 8.0 && gap_std < 45.0 && map_mean > 28.0) {
             if (u && v) {
                 int neu = 0, tot = 0;
                 for (int r = 30; r < 200; r += 4) {
                     for (int c = 475; c < 765; c += 4) {
-                        if (is_neutral_uv(u, v, r, c, 10)) ++neu;
+                        if (is_neutral_uv(u, v, r, c, 15)) ++neu;
                         ++tot;
                     }
                 }
@@ -999,6 +999,22 @@ public:
                             res.lane_count = (uint8_t)nl;
                             res.lane_box.x0 = 468; res.lane_box.y0 = 172;
                             res.lane_box.x1 = 772; res.lane_box.y1 = 214;
+                            res.lane_box.valid = true;
+                        }
+                    }
+                }
+                // Expanded iOS/CarPlay Dashboard lane card (when active, card grows down to y~316
+                // with a uniform grey lane strip at y=256..306 and compact music bar below y=326).
+                if (res.lane_count == 0 && !res.has_then) {
+                    int emed = rect_median(y, 468, 256, 772, 306);
+                    double estd = rect_std(y, 468, 256, 772, 306);
+                    if (emed >= 45 && emed <= 115 && estd < 40.0 &&
+                        rect_count_gt(y, 468, 256, 772, 306, (uint8_t)(emed + 28)) > 45) {
+                        int nl = parse_lanes_strip(y, 468, 260, 772, 304, res.lanes);
+                        if (nl > 0) {
+                            res.lane_count = (uint8_t)nl;
+                            res.lane_box.x0 = 468; res.lane_box.y0 = 260;
+                            res.lane_box.x1 = 772; res.lane_box.y1 = 304;
                             res.lane_box.valid = true;
                         }
                     }
