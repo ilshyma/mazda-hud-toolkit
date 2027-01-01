@@ -17,6 +17,7 @@
 // impls, so any other process that happens to inherit LD_PRELOAD is unaffected).
 
 #include "patch.h"
+#include "common/hud_log.h"
 #include "common/hud_config.h"
 #include "common/cmu_config.h"
 #include "hud/waze_fb_rx.h"
@@ -183,6 +184,7 @@ static void on_load(void)
     hud_config::load();
     cmu_config::load();
     install_fatal_handler();
+    hud_log_init("cp");   // before any producer, so the first daemon wake-up is logged too
     waze_fb_rx_start();
     LOGD("=== loaded into jciCARPLAY launcher pid=%d ppid=%d (CarPlay->HUD bridge, FW 74.00.324) ===",
          (int)getpid(), (int)getppid());

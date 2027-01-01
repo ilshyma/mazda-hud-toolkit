@@ -210,7 +210,7 @@ void arm_navi(const char *from, void *procH, void *devH)
     if (!g_enabled) { LOGW("carplay: not enabled (%s)", from); return; }
     g_armed = 1;
     // Wake waze-fb-daemon on every CarPlay session start/reconnect (not just the first arm_navi).
-    waze_fb_rx_session_start();
+    waze_fb_rx_session_start(from);
     pthread_mutex_lock(&g_mu);
     g_procH = procH;
     g_devH  = devH;

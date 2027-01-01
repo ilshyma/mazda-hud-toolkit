@@ -31,6 +31,7 @@
 
 #ifdef __linux__
 #include <linux/fb.h>
+#include "../common/hud_log.h"   // hud_log=true -> /data_persist/log/hud_shim_waze.log
 #endif
 
 #include <string>
@@ -309,6 +310,7 @@ int main(int argc, char** argv) {
     fprintf(stderr, "Live /dev/fb1 mode is Linux-only. Use --raw-y or --batch-y on host.\n");
     return 1;
 #else
+    hud_log_init("waze");
     signal(SIGINT, handle_sig);
     signal(SIGTERM, handle_sig);
 
@@ -357,7 +359,12 @@ int main(int argc, char** argv) {
     uint64_t last_nav_ms = 0;
     uint64_t last_send_ms = 0;
     uint32_t seq = 0;
+    uint64_t wake_ms = now_mono_ms();
+    unsigned long frames = 0;        // /dev/fb1 reads since WAKE
+    bool fb_open_err = false, fb_read_err = false, send_err = false;   // log once per streak
 
+    HUD_LOG("WAZE", "daemon start pid=%d always_on=%d poll=%dms hold=%dms stale=%dms iap2_silence=%dms",
+            (int)getpid(), always_on ? 1 : 0, poll_ms, hold_ms, stale_ms, iap2_silence_ms);
     if (verbose) {
         fprintf(stderr, "waze-fb-daemon start: fb=%s sock=%s ctl=%s always_on=%d poll=%dms confirm=%d hold=%dms stale=%dms iap2_silence=%dms\n",
                 fb_path, sock_path, ctl_sock_path, always_on ? 1 : 0,
@@ -387,6 +394,10 @@ int main(int argc, char** argv) {
                     last_frame_change_ms = 0;
                     last_nav_ms = 0;
                     last_send_ms = 0;
+                    wake_ms = now_mono_ms();
+                    frames = 0;
+                    fb_open_err = fb_read_err = send_err = false;
+                    HUD_LOG("WAZE", "WAKE (CarPlay connected)");
                     if (verbose) fprintf(stderr, "[%llu] WAKE (CarPlay connected)\n", (unsigned long long)now_mono_ms());
                 }
             }
@@ -397,7 +408,13 @@ int main(int argc, char** argv) {
         if (fb_fd < 0) {
             fb_fd = open(fb_path, O_RDONLY);
             if (fb_fd < 0) {
-                if (verbose) fprintf(stderr, "open(%s) failed: %s\n", fb_path, strerror(errno));
+                int err = errno;
+                if (!fb_open_err) HUD_LOG("WAZE", "open(%s) failed: %s", fb_path, strerror(err));
+                fb_open_err = true;
+                if (verbose) fprintf(stderr, "open(%s) failed: %s\n", fb_path, strerror(err));
+            } else {
+                fb_open_err = false;
+                HUD_LOG("WAZE", "%s opened", fb_path);
             }
         }
 
@@ -410,10 +427,13 @@ int main(int argc, char** argv) {
                 fill_packet(pkt, active_state, true, ++seq, t_ms);
                 send_packet(sock_fd, addr, pkt);
                 hud_showing = false;
+                HUD_LOG("WAZE", "CLEAR (native iAP2 active) seq=%u", seq);
                 if (verbose) fprintf(stderr, "[%llu] CLEAR (native iAP2 active)\n", (unsigned long long)t_ms);
             }
             match_streak = 0;
-        } else if (fb_fd >= 0 && read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0], &u_buf[0], &v_buf[0])) {
+        } else if (fb_fd >= 0 && (errno = 0, true) && read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0], &u_buf[0], &v_buf[0])) {
+            ++frames;
+            if (fb_read_err) { fb_read_err = false; HUD_LOG("WAZE", "%s read OK again", fb_path); }
             bool frame_changed = !prev_y_valid ||
                 (memcmp(&y_buf[0], &prev_y[0], y_size) != 0);
             if (frame_changed) {
@@ -443,7 +463,13 @@ int main(int argc, char** argv) {
                         last_send_ms = t_ms;
                         WazeHudPacket pkt;
                         fill_packet(pkt, active_state, false, ++seq, t_ms);
-                        send_packet(sock_fd, addr, pkt);
+                        bool sent = send_packet(sock_fd, addr, pkt) > 0;
+                        if (!sent && !send_err)
+                            HUD_LOG("WAZE", "send to %s failed: %s", sock_path, strerror(errno));
+                        send_err = !sent;
+                        if (man_changed)   // distance/heartbeat updates are in hud_shim_cp.log
+                            HUD_LOG("WAZE", "PUSH seq=%u mode=%s arrow=%s dist=%s", seq,
+                                    waze_mode_name(cur.mode), waze_arrow_name(cur.arrow), cur.dist_str);
                         if (verbose) {
                             fprintf(stderr, "[%llu] PUSH(%s) seq=%u ",
                                     (unsigned long long)t_ms,
@@ -461,10 +487,14 @@ int main(int argc, char** argv) {
                     fill_packet(pkt, active_state, true, ++seq, t_ms);
                     send_packet(sock_fd, addr, pkt);
                     hud_showing = false;
+                    HUD_LOG("WAZE", "CLEAR (%s) seq=%u", frame_stale ? "frame frozen" : "hold expired", seq);
                     if (verbose) fprintf(stderr, "[%llu] CLEAR (%s)\n", (unsigned long long)t_ms,
                                          frame_stale ? "frame frozen" : "hold expired");
                 }
             }
+        } else if (fb_fd >= 0 && !fb_read_err) {
+            fb_read_err = true;
+            HUD_LOG("WAZE", "%s read failed: %s", fb_path, strerror(errno));
         }
 
         // Sleep poll_ms OR wake immediately on CarPlay disconnect (EOF / HUP / ERR).
@@ -492,6 +522,8 @@ int main(int argc, char** argv) {
                     ctl_fd = -1;
                     match_streak = 0;
                     prev_y_valid = false;
+                    HUD_LOG("WAZE", "SLEEP (CarPlay disconnected) awake=%lus frames=%lu",
+                            (unsigned long)((now_mono_ms() - wake_ms) / 1000ULL), frames);
                     if (verbose) fprintf(stderr, "[%llu] SLEEP (CarPlay disconnected)\n", (unsigned long long)now_mono_ms());
                 }
             }
@@ -505,6 +537,7 @@ int main(int argc, char** argv) {
         fill_packet(pkt, active_state, true, ++seq, now_mono_ms());
         send_packet(sock_fd, addr, pkt);
     }
+    HUD_LOG("WAZE", "daemon stop");
     if (fb_fd >= 0) close(fb_fd);
     if (ctl_fd >= 0) close(ctl_fd);
     if (listen_fd >= 0) {

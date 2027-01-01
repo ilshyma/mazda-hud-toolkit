@@ -34,6 +34,7 @@ constexpr long kIap2ToWazeSilenceMs = (long)WAZE_FB_DEFAULT_IAP2_SILENCE_MS;
 std::atomic<bool> g_rx_stop{false};
 std::atomic<bool> g_session_active{false};
 std::atomic<int>  g_ctl_fd{-1};
+std::atomic<int>  g_ctl_fail_errno{0};   // last logged connect() errno, 0 = none
 std::atomic<int>  g_owner{HUD_OWNER_NONE};
 std::atomic<long> g_last_iap2_ms{0};
 std::atomic<long> g_last_ts_touch_ms{0};
@@ -60,10 +61,23 @@ static void ctl_ensure_connected()
     caddr.sun_family = AF_UNIX;
     strncpy(caddr.sun_path, WAZE_FB_CTL_SOCK_PATH, sizeof(caddr.sun_path) - 1);
     if (connect(fd, (struct sockaddr*)&caddr, sizeof(caddr)) == 0) {
-        g_ctl_fd.store(fd, std::memory_order_release);
+        // OEM callback thread and rx_main may both get here: keep one connection only,
+        // a leaked second one would never let the daemon go back to sleep.
+        int none = -1;
+        if (!g_ctl_fd.compare_exchange_strong(none, fd, std::memory_order_acq_rel)) {
+            close(fd);
+            return;
+        }
+        g_ctl_fail_errno.store(0, std::memory_order_relaxed);
         HUD_LOG("CP-waze", "connected to %s (daemon awake)", WAZE_FB_CTL_SOCK_PATH);
+        if (!g_session_active.load(std::memory_order_acquire)) ctl_close();   // session ended meanwhile
     } else {
+        int err = errno;
         close(fd);
+        // Retried every second: log only the first failure and changes of the reason.
+        if (g_ctl_fail_errno.exchange(err, std::memory_order_relaxed) != err)
+            HUD_LOG("CP-waze", "connect to %s failed: %s (daemon not running?), retrying every 1 s",
+                    WAZE_FB_CTL_SOCK_PATH, strerror(err));
     }
 }
 
@@ -285,17 +299,20 @@ void waze_fb_rx_mark_iap2(void)
     }
 }
 
-void waze_fb_rx_session_start(void)
+void waze_fb_rx_session_start(const char *from)
 {
-    g_session_active.store(true, std::memory_order_release);
+    // Called on every OEM callback (SendLocation repeats): log the transition only.
+    if (!g_session_active.exchange(true, std::memory_order_acq_rel))
+        HUD_LOG("CP-waze", "session started via %s", from ? from : "?");
     ctl_ensure_connected();
 }
 
 void waze_fb_rx_session_stop(void)
 {
-    g_session_active.store(false, std::memory_order_release);
+    bool was_active = g_session_active.exchange(false, std::memory_order_acq_rel);
     ctl_close();
-    HUD_LOG("CP-waze", "session stopped (daemon put to sleep)");
+    g_ctl_fail_errno.store(0, std::memory_order_relaxed);
+    if (was_active) HUD_LOG("CP-waze", "session stopped (daemon put to sleep)");
 }
 
 int waze_fb_rx_get_owner(void)
