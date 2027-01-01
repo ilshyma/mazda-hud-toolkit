@@ -17,6 +17,8 @@ enum HudOwner {
 
 void waze_fb_rx_start(void);
 void waze_fb_rx_stop(void);
+void waze_fb_rx_session_start(void);
+void waze_fb_rx_session_stop(void);
 void waze_fb_rx_mark_iap2(void);
 int  waze_fb_rx_get_owner(void);
 void waze_fb_rx_clear_owner(int expected_owner);

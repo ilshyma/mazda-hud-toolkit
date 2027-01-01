@@ -23,6 +23,7 @@
 // ARM EABI: devmgr fns take args in r0..r3; we declare 4 void* and forward all.
 
 #include "patch.h"
+#include "hud/waze_fb_rx.h"
 #include "oem/libjcidbus.h"
 #include "common/nav_diag.h"
 
@@ -159,6 +160,7 @@ void cp_deactive_cb(void *a0, void *a1, void *a2, void *a3)
     (void)a0; (void)a1; (void)a2; (void)a3;
     LOGD("carplay SessionDeactive (session ended)");
     NAV_DIAG(nav_diag::text(&g_diag, "cp-session", "deactive"));
+    waze_fb_rx_session_stop(); // Put waze-fb-daemon back to sleep (close /dev/fb1, 0% CPU)
     hud_request_fullclear();   // CarPlay session gone (e.g. phone unplugged) -> FULL wipe incl sign (like AA teardown)
 }
 
@@ -207,6 +209,8 @@ void arm_navi(const char *from, void *procH, void *devH)
     // Only run inside the real jciCARPLAY launcher (main.cpp's constructor gate set g_enabled).
     if (!g_enabled) { LOGW("carplay: not enabled (%s)", from); return; }
     g_armed = 1;
+    // Wake waze-fb-daemon on every CarPlay session start/reconnect (not just the first arm_navi).
+    waze_fb_rx_session_start();
     pthread_mutex_lock(&g_mu);
     g_procH = procH;
     g_devH  = devH;

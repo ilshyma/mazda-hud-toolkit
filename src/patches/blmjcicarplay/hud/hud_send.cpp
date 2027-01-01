@@ -1103,8 +1103,13 @@ void *sender_main(void *)
 }
 
 // Seqlock write helpers used by hud_on_* below.
-inline void seqlock_begin() { g_seq.fetch_add(1, std::memory_order_acq_rel); }
+// Two producer threads exist (OEM msgrcv iAP2 + waze_fb_rx), so serialize writers
+// with a mutex while keeping the reader lock-free.
+std::mutex g_snap_mu;
+inline void seqlock_begin() { g_snap_mu.lock();
+                              g_seq.fetch_add(1, std::memory_order_acq_rel); }
 inline void seqlock_end()   { g_seq.fetch_add(1, std::memory_order_acq_rel);
+                              g_snap_mu.unlock();
                               g_cv.notify_one(); }
 
 } // namespace

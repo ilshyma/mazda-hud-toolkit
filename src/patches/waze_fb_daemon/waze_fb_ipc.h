@@ -6,13 +6,14 @@
 // Local Unix datagram socket consumed by libpatch-blmjcicarplay.so
 // Native iAP2 always takes priority; daemon yields immediately when
 // /tmp/iap2_nav_ts (or socket feedback) shows iAP2 activity within 2000 ms.
-#define WAZE_FB_SOCK_PATH    "/tmp/waze_fb_hud.sock"
-#define WAZE_FB_IAP2_TS_PATH "/tmp/iap2_nav_ts"
+#define WAZE_FB_SOCK_PATH     "/tmp/waze_fb_hud.sock"
+#define WAZE_FB_CTL_SOCK_PATH "/tmp/waze_fb_ctl.sock"
+#define WAZE_FB_IAP2_TS_PATH  "/tmp/iap2_nav_ts"
 
 #define WAZE_FB_DEFAULT_POLL_MS         300   // ~3.3 fps
 #define WAZE_FB_DEFAULT_CONFIRM_FRAMES  2     // ~0.3-0.6 s debounce
 #define WAZE_FB_DEFAULT_HOLD_MS         1200  // 1.2 s hold on card loss
-#define WAZE_FB_DEFAULT_IAP2_SILENCE_MS 2000  // yield immediately; resume after 2.0 s silence
+#define WAZE_FB_DEFAULT_IAP2_SILENCE_MS 3000  // yield immediately; resume after 3.0 s silence
 #define WAZE_FB_DEFAULT_STALE_MS        3000  // frozen-frame timeout: CLEAR after 3.0 s of identical reads
 
 #define WAZE_FB_MAX_LANES 6

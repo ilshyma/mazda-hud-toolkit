@@ -17,6 +17,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,19 +52,16 @@ static uint64_t now_mono_ms() {
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
 }
 
-static uint64_t now_wall_ms() {
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000ULL);
-}
-
 static bool is_iap2_active(const char* ts_path, int silence_ms) {
-    struct stat st;
-    if (stat(ts_path, &st) != 0) return false;
-    uint64_t file_ms = (uint64_t)st.st_mtime * 1000ULL;
-    uint64_t cur_ms = now_wall_ms();
-    if (cur_ms < file_ms) return true;
-    return (cur_ms - file_ms) < (uint64_t)silence_ms;
+    FILE* fp = fopen(ts_path, "r");
+    if (!fp) return false;
+    unsigned long long file_mono_ms = 0;
+    int got = fscanf(fp, "%llu", &file_mono_ms);
+    fclose(fp);
+    if (got != 1 || file_mono_ms == 0) return false;
+    uint64_t cur_ms = now_mono_ms();
+    if (cur_ms < file_mono_ms) return false; // e.g. stale file from previous boot
+    return (cur_ms - file_mono_ms) < (uint64_t)silence_ms;
 }
 
 static bool same_maneuver(const WazeParseResult& a, const WazeParseResult& b) {
@@ -214,6 +212,8 @@ static void usage(const char* prog) {
             "Usage: %s [options]\n"
             "  --fb <path>              framebuffer device (default: /dev/fb1)\n"
             "  --sock <path>            Unix datagram socket (default: %s)\n"
+            "  --ctl-sock <path>        Unix stream control socket for CarPlay wake/sleep (default: %s)\n"
+            "  --always-on              keep /dev/fb1 open even without CarPlay client (bench debug)\n"
             "  --iap2-ts <path>         native iAP2 activity timestamp file (default: %s)\n"
             "  --poll-ms <N>            poll interval in ms (default: %d)\n"
             "  --confirm <N>            consecutive matching reads (default: %d)\n"
@@ -223,7 +223,7 @@ static void usage(const char* prog) {
             "  --verbose                print state transitions to stdout\n"
             "  --raw-y <file.y>         host test: parse one 800x480 Y file\n"
             "  --batch-y <dir>          host test: parse all *.y files in dir\n",
-            prog, WAZE_FB_SOCK_PATH, WAZE_FB_IAP2_TS_PATH,
+            prog, WAZE_FB_SOCK_PATH, WAZE_FB_CTL_SOCK_PATH, WAZE_FB_IAP2_TS_PATH,
             WAZE_FB_DEFAULT_POLL_MS, WAZE_FB_DEFAULT_CONFIRM_FRAMES,
             WAZE_FB_DEFAULT_HOLD_MS, WAZE_FB_DEFAULT_IAP2_SILENCE_MS,
             WAZE_FB_DEFAULT_STALE_MS);
@@ -232,6 +232,7 @@ static void usage(const char* prog) {
 int main(int argc, char** argv) {
     const char* fb_path = "/dev/fb1";
     const char* sock_path = WAZE_FB_SOCK_PATH;
+    const char* ctl_sock_path = WAZE_FB_CTL_SOCK_PATH;
     const char* iap2_ts_path = WAZE_FB_IAP2_TS_PATH;
     const char* raw_y_path = NULL;
     const char* batch_y_dir = NULL;
@@ -240,11 +241,14 @@ int main(int argc, char** argv) {
     int hold_ms = WAZE_FB_DEFAULT_HOLD_MS;
     int iap2_silence_ms = WAZE_FB_DEFAULT_IAP2_SILENCE_MS;
     int stale_ms = WAZE_FB_DEFAULT_STALE_MS;
+    bool always_on = false;
     bool verbose = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--fb") && i + 1 < argc) fb_path = argv[++i];
         else if (!strcmp(argv[i], "--sock") && i + 1 < argc) sock_path = argv[++i];
+        else if (!strcmp(argv[i], "--ctl-sock") && i + 1 < argc) ctl_sock_path = argv[++i];
+        else if (!strcmp(argv[i], "--always-on")) always_on = true;
         else if (!strcmp(argv[i], "--iap2-ts") && i + 1 < argc) iap2_ts_path = argv[++i];
         else if (!strcmp(argv[i], "--poll-ms") && i + 1 < argc) poll_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--confirm") && i + 1 < argc) confirm_n = atoi(argv[++i]);
@@ -314,12 +318,29 @@ int main(int argc, char** argv) {
     addr.sun_family = AF_UNIX;
     strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1);
 
-    int fb_fd = open(fb_path, O_RDONLY);
-    if (fb_fd < 0) {
-        fprintf(stderr, "open(%s) failed: %s\n", fb_path, strerror(errno));
-        return 1;
+    int listen_fd = -1;
+    int ctl_fd = -1;
+    if (!always_on) {
+        unlink(ctl_sock_path);
+        listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (listen_fd < 0) {
+            fprintf(stderr, "ctl socket() failed: %s\n", strerror(errno));
+            return 1;
+        }
+        struct sockaddr_un caddr;
+        memset(&caddr, 0, sizeof(caddr));
+        caddr.sun_family = AF_UNIX;
+        strncpy(caddr.sun_path, ctl_sock_path, sizeof(caddr.sun_path) - 1);
+        if (bind(listen_fd, (struct sockaddr*)&caddr, sizeof(caddr)) != 0 ||
+            listen(listen_fd, 2) != 0) {
+            fprintf(stderr, "ctl bind/listen(%s) failed: %s\n", ctl_sock_path, strerror(errno));
+            close(listen_fd);
+            return 1;
+        }
+        chmod(ctl_sock_path, 0666);
     }
 
+    int fb_fd = -1;
     std::vector<uint8_t> uyvy_row((size_t)WazeFbParser::W * 2, 0);
     const size_t y_size = (size_t)WazeFbParser::W * WazeFbParser::H;
     const size_t uv_size = (size_t)(WazeFbParser::W / 2) * WazeFbParser::H;
@@ -338,11 +359,48 @@ int main(int argc, char** argv) {
     uint32_t seq = 0;
 
     if (verbose) {
-        fprintf(stderr, "waze-fb-daemon start: fb=%s sock=%s poll=%dms confirm=%d hold=%dms stale=%dms iap2_silence=%dms\n",
-                fb_path, sock_path, poll_ms, confirm_n, hold_ms, stale_ms, iap2_silence_ms);
+        fprintf(stderr, "waze-fb-daemon start: fb=%s sock=%s ctl=%s always_on=%d poll=%dms confirm=%d hold=%dms stale=%dms iap2_silence=%dms\n",
+                fb_path, sock_path, ctl_sock_path, always_on ? 1 : 0,
+                poll_ms, confirm_n, hold_ms, stale_ms, iap2_silence_ms);
     }
 
     while (!g_stop) {
+        // IDLE mode: sleep with /dev/fb1 closed until CarPlay connects to ctl_sock_path.
+        // Zero CPU and zero /dev/fb1 reads during Android Auto or stock Mazda menu.
+        if (!always_on && ctl_fd < 0) {
+            struct pollfd pfd;
+            pfd.fd = listen_fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, -1);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (pfd.revents & POLLIN) {
+                int cfd = accept(listen_fd, NULL, NULL);
+                if (cfd >= 0) {
+                    ctl_fd = cfd;
+                    prev_y_valid = false;
+                    match_streak = 0;
+                    hud_showing = false;
+                    last_frame_change_ms = 0;
+                    last_nav_ms = 0;
+                    last_send_ms = 0;
+                    if (verbose) fprintf(stderr, "[%llu] WAKE (CarPlay connected)\n", (unsigned long long)now_mono_ms());
+                }
+            }
+            continue;
+        }
+
+        // Open /dev/fb1 only while active.
+        if (fb_fd < 0) {
+            fb_fd = open(fb_path, O_RDONLY);
+            if (fb_fd < 0) {
+                if (verbose) fprintf(stderr, "open(%s) failed: %s\n", fb_path, strerror(errno));
+            }
+        }
+
         uint64_t t_ms = now_mono_ms();
 
         // Instant yield to native iAP2 navigation
@@ -355,11 +413,7 @@ int main(int argc, char** argv) {
                 if (verbose) fprintf(stderr, "[%llu] CLEAR (native iAP2 active)\n", (unsigned long long)t_ms);
             }
             match_streak = 0;
-            usleep((useconds_t)poll_ms * 1000);
-            continue;
-        }
-
-        if (read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0], &u_buf[0], &v_buf[0])) {
+        } else if (fb_fd >= 0 && read_fb1_luma(fb_fd, &uyvy_row[0], &y_buf[0], &u_buf[0], &v_buf[0])) {
             bool frame_changed = !prev_y_valid ||
                 (memcmp(&y_buf[0], &prev_y[0], y_size) != 0);
             if (frame_changed) {
@@ -413,7 +467,37 @@ int main(int argc, char** argv) {
             }
         }
 
-        usleep((useconds_t)poll_ms * 1000);
+        // Sleep poll_ms OR wake immediately on CarPlay disconnect (EOF / HUP / ERR).
+        if (!always_on && ctl_fd >= 0) {
+            struct pollfd pfd;
+            pfd.fd = ctl_fd;
+            pfd.events = POLLIN | POLLHUP | POLLERR;
+            pfd.revents = 0;
+            int pr = poll(&pfd, 1, poll_ms);
+            if (pr > 0) {
+                char buf[16];
+                ssize_t rn = recv(ctl_fd, buf, sizeof(buf), MSG_DONTWAIT);
+                bool disconnected = (pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0 ||
+                                    (rn == 0) ||
+                                    (rn < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR);
+                if (disconnected) {
+                    if (hud_showing) {
+                        WazeHudPacket pkt;
+                        fill_packet(pkt, active_state, true, ++seq, now_mono_ms());
+                        send_packet(sock_fd, addr, pkt);
+                        hud_showing = false;
+                    }
+                    if (fb_fd >= 0) { close(fb_fd); fb_fd = -1; }
+                    close(ctl_fd);
+                    ctl_fd = -1;
+                    match_streak = 0;
+                    prev_y_valid = false;
+                    if (verbose) fprintf(stderr, "[%llu] SLEEP (CarPlay disconnected)\n", (unsigned long long)now_mono_ms());
+                }
+            }
+        } else {
+            usleep((useconds_t)poll_ms * 1000);
+        }
     }
 
     if (hud_showing) {
@@ -421,7 +505,12 @@ int main(int argc, char** argv) {
         fill_packet(pkt, active_state, true, ++seq, now_mono_ms());
         send_packet(sock_fd, addr, pkt);
     }
-    close(fb_fd);
+    if (fb_fd >= 0) close(fb_fd);
+    if (ctl_fd >= 0) close(ctl_fd);
+    if (listen_fd >= 0) {
+        close(listen_fd);
+        unlink(ctl_sock_path);
+    }
     if (sock_fd >= 0) close(sock_fd);
     return 0;
 #endif

@@ -29,14 +29,43 @@ extern "C" void nav_request_reset(void);
 
 namespace {
 
-constexpr long kIap2ToWazeSilenceMs = 3000L;
+constexpr long kIap2ToWazeSilenceMs = (long)WAZE_FB_DEFAULT_IAP2_SILENCE_MS;
 
 std::atomic<bool> g_rx_stop{false};
+std::atomic<bool> g_session_active{false};
+std::atomic<int>  g_ctl_fd{-1};
 std::atomic<int>  g_owner{HUD_OWNER_NONE};
 std::atomic<long> g_last_iap2_ms{0};
 std::atomic<long> g_last_ts_touch_ms{0};
 pthread_t         g_rx_thread = 0;
 bool              g_rx_up     = false;
+
+static void ctl_close()
+{
+    int fd = g_ctl_fd.exchange(-1, std::memory_order_acq_rel);
+    if (fd >= 0) close(fd);
+}
+
+static void ctl_ensure_connected()
+{
+    if (!g_session_active.load(std::memory_order_acquire)) {
+        ctl_close();
+        return;
+    }
+    if (g_ctl_fd.load(std::memory_order_relaxed) >= 0) return;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    struct sockaddr_un caddr;
+    memset(&caddr, 0, sizeof(caddr));
+    caddr.sun_family = AF_UNIX;
+    strncpy(caddr.sun_path, WAZE_FB_CTL_SOCK_PATH, sizeof(caddr.sun_path) - 1);
+    if (connect(fd, (struct sockaddr*)&caddr, sizeof(caddr)) == 0) {
+        g_ctl_fd.store(fd, std::memory_order_release);
+        HUD_LOG("CP-waze", "connected to %s (daemon awake)", WAZE_FB_CTL_SOCK_PATH);
+    } else {
+        close(fd);
+    }
+}
 
 static long now_mono_ms()
 {
@@ -144,7 +173,15 @@ static void* rx_main(void*)
          WAZE_FB_SOCK_PATH, kIap2ToWazeSilenceMs);
 
     bool hud_sender_up = false;
+    long last_ctl_try_ms = 0;
     while (!g_rx_stop.load(std::memory_order_relaxed)) {
+        long loop_ms = now_mono_ms();
+        if (g_session_active.load(std::memory_order_acquire) &&
+            g_ctl_fd.load(std::memory_order_relaxed) < 0 &&
+            (last_ctl_try_ms == 0 || (loop_ms - last_ctl_try_ms) >= 1000L)) {
+            last_ctl_try_ms = loop_ms;
+            ctl_ensure_connected();
+        }
         WazeHudPacket pkt;
         ssize_t n = recv(fd, &pkt, sizeof(pkt), 0);
         if (n < 0) {
@@ -213,6 +250,7 @@ static void* rx_main(void*)
                 pkt.dist_str, (unsigned)pkt.roundabout_exit, (unsigned)pkt.lane_count);
     }
 
+    ctl_close();
     close(fd);
     unlink(WAZE_FB_SOCK_PATH);
     g_rx_up = false;
@@ -228,19 +266,36 @@ void waze_fb_rx_mark_iap2(void)
     g_last_iap2_ms.store(cur, std::memory_order_relaxed);
     int prev_owner = g_owner.exchange(HUD_OWNER_IAP2, std::memory_order_acq_rel);
     if (prev_owner == HUD_OWNER_WAZE) {
-        HUD_LOG("CP-iap2", "owner WAZE->IAP2 (instant preemption)");
+        const uint8_t zero_lanes[8] = {};
+        hud_on_lanes(zero_lanes);
+        HUD_LOG("CP-iap2", "owner WAZE->IAP2 (instant preemption, lanes cleared)");
     }
 
-    // Throttle timestamp file touch to <= 4 Hz so iAP2 callback path stays cheap.
+    // Write CLOCK_MONOTONIC ms (<= 4 Hz) so daemon is immune to GPS/NTP wall-clock jumps.
     long prev_touch = g_last_ts_touch_ms.load(std::memory_order_relaxed);
     if (prev_touch == 0 || (cur - prev_touch) >= 250) {
         g_last_ts_touch_ms.store(cur, std::memory_order_relaxed);
-        int fd = open(WAZE_FB_IAP2_TS_PATH, O_CREAT | O_WRONLY, 0644);
+        int fd = open(WAZE_FB_IAP2_TS_PATH, O_CREAT | O_WRONLY | O_TRUNC, 0644);
         if (fd >= 0) {
+            char buf[32];
+            int len = snprintf(buf, sizeof(buf), "%ld\n", cur);
+            if (len > 0) (void)!write(fd, buf, (size_t)len);
             close(fd);
-            utimes(WAZE_FB_IAP2_TS_PATH, nullptr);
         }
     }
+}
+
+void waze_fb_rx_session_start(void)
+{
+    g_session_active.store(true, std::memory_order_release);
+    ctl_ensure_connected();
+}
+
+void waze_fb_rx_session_stop(void)
+{
+    g_session_active.store(false, std::memory_order_release);
+    ctl_close();
+    HUD_LOG("CP-waze", "session stopped (daemon put to sleep)");
 }
 
 int waze_fb_rx_get_owner(void)
