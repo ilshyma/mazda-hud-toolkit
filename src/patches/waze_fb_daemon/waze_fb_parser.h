@@ -291,7 +291,7 @@ public:
         double gap_std = rect_std(y, 440, 40, 455, 440);
         double map_mean = rect_mean(y, 100, 100, 420, 380);
         if (top_mean < 105.0 && bot_mean < 105.0 && hgap_mean < 115.0 &&
-            top_std < 65.0 && gap_std >= 8.0 && gap_std < 45.0 && map_mean > 28.0) {
+            top_std < 65.0 && gap_std >= 8.0 && gap_std < 75.0 && map_mean > 28.0) {
             if (u && v) {
                 int neu = 0, tot = 0;
                 for (int r = 30; r < 200; r += 4) {
